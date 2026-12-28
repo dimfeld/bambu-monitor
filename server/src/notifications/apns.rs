@@ -108,6 +108,10 @@ impl Apns {
             tracing::error!("Cannot sign APNs provider token");
             return Outcome::Retry(60);
         };
+        self.transmit(request).await
+    }
+
+    async fn transmit(&mut self, request: RequestBuilder) -> Outcome {
         // A reqwest error or request may contain the token in the URL.
         let Ok(mut response) = request.send().await else {
             return Outcome::Retry(5);
@@ -160,8 +164,7 @@ mod tests {
         assert_eq!(classify(413, "PayloadTooLarge"), Outcome::Discard);
     }
 
-    #[tokio::test]
-    async fn signs_provider_tokens_and_separates_environments() {
+    fn signing_config() -> (rcgen::KeyPair, tempfile::NamedTempFile, Notifications) {
         let generated = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let temp = tempfile::NamedTempFile::new().unwrap();
         fs::write(temp.path(), generated.serialize_pem()).unwrap();
@@ -173,11 +176,12 @@ mod tests {
             signing_key: temp.path().to_owned(),
             environment: Environment::Sandbox,
         };
-        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(Apns::new(&config).is_err());
         fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o600)).unwrap();
-        let mut apns = Apns::new(&config).unwrap();
-        let item = Delivery {
+        (generated, temp, config)
+    }
+
+    fn sample_delivery() -> Delivery {
+        Delivery {
             id: 1,
             device_id: "demo".into(),
             activity_id: None,
@@ -188,7 +192,17 @@ mod tests {
             priority: 10,
             expires: 5000,
             attempts: 0,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn signs_provider_tokens_and_separates_environments() {
+        let (generated, temp, config) = signing_config();
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(Apns::new(&config).is_err());
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o600)).unwrap();
+        let mut apns = Apns::new(&config).unwrap();
+        let item = sample_delivery();
         let make =
             |client: &mut Apns, now: i64| client.request(&item, now).unwrap().build().unwrap();
         let first = make(&mut apns, 100);
@@ -234,5 +248,106 @@ mod tests {
             request.headers()["apns-topic"],
             "org.example.monitor.push-type.liveactivity"
         );
+    }
+
+    #[tokio::test]
+    async fn handles_provider_responses_on_a_shared_tls_http2_connection() {
+        use axum::http::{Response, Version};
+        use rustls::{ServerConfig, pki_types::PrivatePkcs8KeyDer};
+        use std::sync::Arc;
+        use tokio::net::TcpListener;
+        use tokio_rustls::TlsAcceptor;
+
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let key = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+        let mut tls = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.cert.der().clone()], key.into())
+        .unwrap();
+        tls.alpn_protocols = vec![b"h2".to_vec()];
+        let acceptor = TlsAcceptor::from(Arc::new(tls));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = Client::builder()
+            .https_only(true)
+            .http2_prior_knowledge()
+            .no_proxy()
+            .timeout(Duration::from_secs(4))
+            .tls_certs_only([reqwest::Certificate::from_der(cert.cert.der()).unwrap()])
+            .build()
+            .unwrap();
+
+        let (_key, _temp, config) = signing_config();
+        let mut apns = Apns::new(&config).unwrap();
+        let item = sample_delivery();
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let stream = acceptor.accept(socket).await.unwrap();
+            let mut conn = h2::server::handshake(stream).await.unwrap();
+            for (status, reason) in [
+                (403, "ExpiredProviderToken"),
+                (200, ""),
+                (410, "Unregistered"),
+                (503, "Shutdown"),
+            ] {
+                let (req, mut response) = conn.accept().await.unwrap().unwrap();
+                assert_eq!(req.version(), Version::HTTP_2);
+                assert_eq!(req.method(), "POST");
+                assert_eq!(req.uri().path(), format!("/3/device/{}", item.token));
+                assert_eq!(req.headers()["apns-push-type"], "alert");
+                assert_eq!(req.headers()["apns-topic"], config.bundle_id);
+                assert_eq!(req.headers()["apns-id"], item.apns_id);
+                let mut body = req.into_body();
+                let mut received = Vec::new();
+                // Keep driving the HTTP/2 connection as DATA frames arrive.
+                tokio::select! {
+                    _ = conn.accept() => panic!("Expected one request at a time"),
+                    _ = async {
+                        while let Some(chunk) = body.data().await {
+                            received.extend_from_slice(&chunk.unwrap());
+                        }
+                    } => {}
+                }
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&received).unwrap(),
+                    item.payload.0
+                );
+                let headers = Response::builder().status(status).body(()).unwrap();
+                let mut stream = response.send_response(headers, reason.is_empty()).unwrap();
+                if !reason.is_empty() {
+                    let data = json!({"reason":reason}).to_string();
+                    stream.send_data(data.into(), true).unwrap();
+                }
+            }
+            conn.graceful_shutdown();
+            while conn.accept().await.is_some() {}
+        };
+
+        let sender = async {
+            for expected in [
+                Outcome::Retry(5),
+                Outcome::Accepted,
+                Outcome::RemoveToken,
+                Outcome::Retry(900),
+            ] {
+                let mut request = apns.request(&item, 100).unwrap().build().unwrap();
+                *request.url_mut() = format!("https://{address}{}", request.url().path())
+                    .parse()
+                    .unwrap();
+                let request = RequestBuilder::from_parts(client.clone(), request);
+                let outcome = apns.transmit(request).await;
+                assert_eq!(outcome, expected);
+                assert_eq!(apns.cached.is_none(), expected == Outcome::Retry(5));
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(server, sender)
+        })
+        .await
+        .unwrap();
     }
 }

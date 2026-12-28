@@ -253,6 +253,7 @@ dependencies = [
  "chrono",
  "clap",
  "futures-util",
+ "h2",
  "hex",
  "http-body-util",
  "jsonwebtoken",
