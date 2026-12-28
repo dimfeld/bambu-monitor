@@ -1,0 +1,95 @@
+pub mod api;
+pub mod config;
+pub mod printer;
+pub mod state;
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Result, bail};
+use chrono::Utc;
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, watch},
+    task::JoinSet,
+    time::timeout,
+};
+use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
+
+use config::Settings;
+use printer::{Input, protocol};
+use state::PrinterState;
+
+pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationToken) -> Result<()> {
+    let access = settings.access.map(Arc::new);
+    let (id, name) = access.as_ref().map_or(("mock-a1", "Bambu A1 · Demo"), |p| {
+        (p.printer.serial.as_str(), p.printer.name.as_str())
+    });
+    let initial = PrinterState::new(id, name, settings.config.camera.enabled);
+    let (states, rx) = watch::channel(Arc::new(initial));
+    let (tx, inputs) = mpsc::channel(32);
+    let app = api::App {
+        states: rx,
+        stop: stop.clone(),
+    };
+    let router = api::router(app, &settings.api_token);
+
+    let mut tasks = JoinSet::new();
+    tasks.spawn(printer::supervise(
+        access,
+        settings.scenario,
+        settings.tick,
+        tx,
+    ));
+    tasks.spawn(process(inputs, states));
+    info!(listen = %listener.local_addr()?, "Monitor ready");
+    let server = axum::serve(listener, router)
+        .with_graceful_shutdown(stop.clone().cancelled_owned())
+        .into_future();
+    tokio::pin!(server);
+    tokio::select! {
+        result = &mut server => {
+            result?;
+            if !stop.is_cancelled() { bail!("HTTP server exited early"); }
+        }
+        result = tasks.join_next() => bail!("Monitor task stopped: {result:?}"),
+        _ = stop.cancelled() => {
+            // Slow or unresponsive stream clients must not prevent shutdown.
+            match timeout(Duration::from_secs(3), &mut server).await {
+                Ok(result) => result?,
+                Err(_) => warn!("HTTP connection drain timed out"),
+            }
+        }
+    }
+    tasks.shutdown().await;
+    info!("Monitor stopped");
+    Ok(())
+}
+
+async fn process(mut inputs: mpsc::Receiver<Input>, states: watch::Sender<Arc<PrinterState>>) {
+    while let Some(input) = inputs.recv().await {
+        let last = states.borrow().clone();
+        let mut next = match input {
+            Input::Connection(connection_state) => {
+                if last.connection_state == connection_state {
+                    continue;
+                }
+                PrinterState {
+                    connection_state,
+                    ..(*last).clone()
+                }
+            }
+            Input::Report(report) => protocol::reduce(&last, &report, Utc::now()),
+            Input::Camera(available) => {
+                if last.camera.available == available {
+                    continue;
+                }
+                let mut next = (*last).clone();
+                next.camera.available = available;
+                next
+            }
+        };
+        next.revision = last.revision + 1;
+        states.send_replace(Arc::new(next));
+    }
+}

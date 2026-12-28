@@ -1,7 +1,7 @@
 # Implementation checklist
 
 - [x] Check the A1 protocol and document the hardware assumptions.
-- [ ] Build the read-only MQTT monitor, mock printer, status API and event stream.
+- [x] Build the read-only MQTT monitor, mock printer, status API and event stream.
 - [ ] Share the on-demand camera and test frame handling.
 - [ ] Store print history and recover print identity after a restart.
 - [ ] Register devices and send notifications with a durable delivery queue.

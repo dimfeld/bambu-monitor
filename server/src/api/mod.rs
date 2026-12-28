@@ -1,0 +1,98 @@
+use std::{convert::Infallible, sync::Arc, time::Duration};
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::get,
+};
+use futures_util::Stream;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tower_http::timeout::TimeoutLayer;
+
+use crate::state::PrinterState;
+
+#[derive(Clone)]
+pub struct App {
+    pub states: watch::Receiver<Arc<PrinterState>>,
+    pub stop: CancellationToken,
+}
+
+pub fn router(app: App, token: &str) -> Router {
+    let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    let api = Router::new()
+        .route("/status", get(status))
+        .route("/events", get(events))
+        .route_layer(middleware::from_fn_with_state(digest, authorize))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .with_state(app);
+
+    Router::new()
+        .route("/healthz", get(async || Json(json!({"healthy":true}))))
+        .nest("/api/v1", api)
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(15),
+        ))
+}
+
+async fn authorize(State(digest): State<[u8; 32]>, req: Request, next: Next) -> Response {
+    let valid = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .is_some_and(|(scheme, token)| {
+            scheme.eq_ignore_ascii_case("bearer")
+                && bool::from(digest.ct_eq(&Sha256::digest(token.as_bytes())[..]))
+        });
+    if !valid {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+            Json(json!({"error":"Invalid or missing API token"})),
+        )
+            .into_response();
+    }
+    let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
+}
+
+async fn status(State(app): State<App>) -> Response {
+    Json(app.states.borrow().as_ref()).into_response()
+}
+
+async fn events(State(app): State<App>) -> impl IntoResponse {
+    (
+        [("x-accel-buffering", "no")],
+        Sse::new(snapshots(app)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))),
+    )
+}
+
+fn snapshots(mut app: App) -> impl Stream<Item = Result<Event, Infallible>> {
+    async_stream::stream! {
+        loop {
+            let snapshot = app.states.borrow_and_update().clone();
+            let event = Event::default().event("printer_state")
+                .id(snapshot.revision.to_string()).json_data(snapshot.as_ref())
+                .expect("a normalized printer state is JSON serializable");
+            yield Ok(event);
+            tokio::select! {
+                _ = app.stop.cancelled() => break,
+                changed = app.states.changed() => if changed.is_err() { break },
+            }
+        }
+    }
+}
