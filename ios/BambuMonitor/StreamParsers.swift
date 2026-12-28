@@ -49,6 +49,14 @@ struct MJPEGParser {
     private static let maxFrame = 2 * 1024 * 1024
     private static let maxHeader = 4096
 
+    // URLSession can consume multipart headers and deliver one response per JPEG.
+    mutating func beginPart(length: Int64) throws {
+        guard (4...Int64(Self.maxFrame)).contains(length) else { throw APIError.invalidStream }
+        // The previous slice may still back the displayed image. Start at index zero.
+        buffer = Data()
+        expected = Int(length)
+    }
+
     mutating func accept(_ chunk: Data, frame: (Data) -> Void) throws {
         buffer.append(chunk)
         while !buffer.isEmpty {

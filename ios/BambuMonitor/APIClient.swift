@@ -186,7 +186,11 @@ private final class CameraReceiver: NoRedirects, URLSessionDataDelegate, @unchec
     ) async -> URLSession.ResponseDisposition {
         do {
             try APIError.check(response)
-            guard response.mimeType == "multipart/x-mixed-replace" else { throw APIError.invalidStream }
+            switch response.mimeType {
+            case "multipart/x-mixed-replace": break
+            case "image/jpeg": try parser.beginPart(length: response.expectedContentLength)
+            default: throw APIError.invalidStream
+            }
             return .allow
         } catch {
             output.finish(throwing: error)

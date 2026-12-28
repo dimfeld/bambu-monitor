@@ -104,6 +104,19 @@ final class MonitorTests: XCTestCase {
             try parser.accept(Data("--frame\r\nContent-Length: 9000000\r\n\r\n".utf8)) { _ in })
     }
 
+    func testNativeMultipartResponseWithSplitJPEGData() throws {
+        var parser = MJPEGParser()
+        let jpeg = Data([255, 216, 255, 224]) + Data(repeating: 42, count: 406358) + Data([255, 217])
+        var received: [Data] = []
+        for _ in 0..<3 {
+            try parser.beginPart(length: Int64(jpeg.count))
+            try parser.accept(jpeg.prefix(32768)) { received.append($0) }
+            try parser.accept(jpeg.dropFirst(32768)) { received.append($0) }
+        }
+        XCTAssertEqual(received, [jpeg, jpeg, jpeg])
+        XCTAssertThrowsError(try parser.beginPart(length: -1))
+    }
+
     func testCredentialsAndAuthentication() throws {
         let token = UUID().uuidString
         for address in [

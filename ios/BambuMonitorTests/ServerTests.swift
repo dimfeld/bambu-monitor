@@ -1,0 +1,97 @@
+#if targetEnvironment(simulator)
+    import SwiftUI
+    import UIKit
+    import XCTest
+    @testable import BambuMonitor
+
+    /// Run with scripts/test-ios.py. Use a separate bundle and Keychain service.
+    final class ServerTests: XCTestCase {
+        @MainActor
+        func testMockServer() async throws {
+            guard Bundle.main.bundleIdentifier == "org.example.BambuMonitor.Smoke" else {
+                throw XCTSkip("Run scripts/test-ios.py to start an isolated mock server.")
+            }
+            let directory = try XCTUnwrap(ProcessInfo.processInfo.environment["MONITOR_TEST_DIRECTORY"])
+            let base = URL(fileURLWithPath: directory)
+            let address = try String(contentsOf: base.appending(path: "address"), encoding: .utf8)
+            let token = try String(contentsOf: base.appending(path: "data/mock-token"), encoding: .utf8)
+            let monitor = Monitor()
+            try monitor.save(address: address, token: token, preferences: Preferences())
+            defer { try? monitor.forget() }
+            let scene = try XCTUnwrap(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let testWindow = UIWindow(windowScene: scene)
+            let client = try XCTUnwrap(monitor.client)
+            let initial = try await client.status()
+            XCTAssertEqual(initial.printerId, "mock-a1")
+            let host = UIHostingController(
+                rootView: RootView(monitor: monitor).environment(\.scenePhase, .active))
+            testWindow.rootViewController = host
+            testWindow.makeKeyAndVisible()
+            defer { testWindow.isHidden = true }
+
+            func waitFor(_ predicate: () -> Bool) async throws {
+                for _ in 0..<100 {
+                    if predicate() { return }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                XCTFail("Timed out. Link \(monitor.link), camera \(monitor.camera.message ?? "no message").")
+            }
+            func capture(_ name: String) async throws {
+                try await Task.sleep(for: .milliseconds(500))
+                let image = UIGraphicsImageRenderer(bounds: testWindow.bounds).image { _ in
+                    testWindow.drawHierarchy(in: testWindow.bounds, afterScreenUpdates: true)
+                }
+                let attachment = XCTAttachment(image: image)
+                attachment.name = name
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            try await waitFor { monitor.link == .online && monitor.state != nil }
+            let state = try XCTUnwrap(monitor.state)
+            XCTAssertEqual(state.printerId, "mock-a1")
+            try await waitFor { (monitor.state?.revision ?? 0) > state.revision && monitor.camera.running }
+            XCTAssertNotNil(monitor.camera.image)
+            try await capture("Dashboard")
+            let frame = monitor.camera.image
+            try await waitFor { monitor.camera.image !== frame }
+            host.rootView = RootView(monitor: monitor).environment(\.scenePhase, .background)
+            try await waitFor { !monitor.camera.running && monitor.link == .connecting }
+            let paused = monitor.state?.revision
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(monitor.state?.revision, paused)
+            host.rootView = RootView(monitor: monitor).environment(\.scenePhase, .active)
+            try await waitFor { monitor.camera.running && monitor.state?.revision != paused }
+            monitor.screen = .camera
+            try await capture("Camera")
+            XCTAssertTrue(monitor.camera.running)
+            monitor.screen = .history
+            try await waitFor { !monitor.camera.running }
+            let jobs = try await client.history()
+            let job = try XCTUnwrap(jobs.jobs.first)
+            try await capture("History")
+            let detail = try await client.job(job.id)
+            XCTAssertEqual(detail.job.filename, "Helix planter.3mf")
+            monitor.open(.detail(job.id))
+            try await capture("Detail")
+            monitor.screen = .settings
+            try await capture("Settings")
+            monitor.suspend()
+            let restored = Monitor()
+            XCTAssertEqual(restored.state?.printerId, "mock-a1")
+            XCTAssertNotNil(restored.client)
+            XCTAssertFalse(restored.link.display(restored.state).fresh)
+            let device = UUID().uuidString
+            let enabled = try await client.register(
+                id: device, deviceToken: String(repeating: "a", count: 64),
+                environment: "sandbox", preferences: Preferences(), startToken: nil)
+            XCTAssertFalse(enabled)
+            try await client.unregister(device: device)
+            let wrong = try APIClient(address: address, token: UUID().uuidString)
+            do {
+                _ = try await wrong.status()
+                XCTFail("A wrong token must fail.")
+            } catch APIError.unauthorized {}
+        }
+    }
+#endif
