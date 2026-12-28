@@ -158,15 +158,6 @@ struct Preferences: Codable, Equatable, Sendable {
     }
 }
 
-extension Int {
-    var asDuration: String {
-        let seconds = Swift.max(0, self)
-        if seconds < 60 { return "\(seconds)s" }
-        if seconds < 3600 { return "\(seconds / 60)m" }
-        return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
-    }
-}
-
 enum APIJSON {
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()

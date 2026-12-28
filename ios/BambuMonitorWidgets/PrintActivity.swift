@@ -52,6 +52,7 @@ extension PrintAttributes.ContentState {
     }
     fileprivate func title(stale: Bool) -> String {
         if stale || !connected { return "Out of date" }
+        if needsAttention && state == .paused { return "Paused · Check printer" }
         if needsAttention && state.active { return "Check printer" }
         return state.label
     }
@@ -72,6 +73,10 @@ private struct RemainingTime: View {
             Text(timerInterval: now...end, countsDown: true)
                 .monospacedDigit().multilineTextAlignment(.trailing)
                 .frame(maxWidth: 100, alignment: .trailing)
+        } else if !stale && value.connected && value.state == .paused,
+            let seconds = value.remainingSeconds
+        {
+            Text("\(seconds.asDuration) left").monospacedDigit()
         }
     }
 }

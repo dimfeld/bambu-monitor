@@ -1,4 +1,5 @@
 #if targetEnvironment(simulator)
+    @preconcurrency import ActivityKit
     import SwiftUI
     import UIKit
     import XCTest
@@ -11,6 +12,63 @@
 
     /// Run with scripts/test-ios.py. Use a separate bundle and Keychain service.
     final class ServerTests: XCTestCase {
+        @MainActor
+        func testLocalActivityLifecycle() async throws {
+            guard Bundle.main.bundleIdentifier == "org.example.BambuMonitor.Smoke" else {
+                throw XCTSkip("Use the simulator test script for an isolated ActivityKit test.")
+            }
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                throw XCTSkip("Live Activities are disabled on this simulator.")
+            }
+            let attributes = PrintAttributes(printerName: "Demo A1", jobID: 42, filename: "Planter")
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let push = PushController(storage: LocalStorage(defaults: defaults))
+            push.configure(client: nil, preferences: Preferences(liveActivities: true))
+            var snapshot = PrinterState(
+                printerId: "demo", printerName: attributes.printerName, connectionState: .connected,
+                lastUpdateAt: .now, revision: 1,
+                print: PrintInfo(
+                    jobId: attributes.jobID, filename: attributes.filename, state: .printing,
+                    progressPercent: 50, remainingSeconds: 1800,
+                    estimatedCompletionAt: .now.addingTimeInterval(1800)),
+                temperatures: Temperatures(), alerts: Alerts(),
+                camera: CameraStatus(enabled: false, available: false))
+            let live = try Activity<PrintAttributes>.request(
+                attributes: attributes,
+                content: ActivityContent(
+                    state: snapshot.activityContent, staleDate: .now.addingTimeInterval(900)), pushType: nil)
+            XCTAssertEqual(live.activityState, .active)
+            XCTAssertEqual(live.content.state.progress, 50)
+            snapshot.connectionState = .disconnected
+            push.update(snapshot)
+            for _ in 0..<40 where live.content.state.connected {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertFalse(live.content.state.connected)
+            XCTAssertEqual(live.activityState, .active)
+            snapshot.connectionState = .connected
+            snapshot.print.state = .paused
+            snapshot.print.estimatedCompletionAt = nil
+            snapshot.alerts.filamentRequired = true
+            push.update(snapshot)
+            for _ in 0..<40 where live.content.state.state != .paused {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(live.content.state, snapshot.activityContent)
+            snapshot.print.state = .completed
+            snapshot.print.progressPercent = 100
+            snapshot.alerts.filamentRequired = false
+            push.update(snapshot)
+            for _ in 0..<40 where live.activityState == .active {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            let ended = live.activityState == .ended || live.activityState == .dismissed
+            await live.end(nil, dismissalPolicy: .immediate)
+            XCTAssertTrue(ended)
+        }
+
         @MainActor
         func testMockServer() async throws {
             guard Bundle.main.bundleIdentifier == "org.example.BambuMonitor.Smoke" else {

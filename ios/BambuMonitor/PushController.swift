@@ -239,22 +239,27 @@ final class PushController {
         let existing = Live.activities.filter { $0.activityState == .active || $0.activityState == .stale }
         let matching = existing.first { $0.attributes.jobID == id }
         let content = ActivityContent(state: value, staleDate: .now.addingTimeInterval(900))
-        guard value.connected, value.state != .unknown else { return }
-        for old in existing where old.attributes.jobID != id {
-            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        // A stale report can update a known activity. Only a fresh print
+        // report can start or end one, including a late remote duplicate.
+        if value.connected && value.state != .unknown {
+            for old in existing where old.id != matching?.id {
+                Task { await old.end(nil, dismissalPolicy: .immediate) }
+            }
         }
         if let matching {
             watch(matching)
             guard lastContent != value || Date().timeIntervalSince(lastRefresh) >= 600 else { return }
             updateTask?.cancel()
             updateTask = Task {
-                if value.state.terminal {
+                if value.connected && value.state.terminal {
                     await matching.end(content, dismissalPolicy: .after(.now.addingTimeInterval(900)))
                 } else {
                     await matching.update(content)
                 }
             }
-        } else if let id, value.state.active, UIApplication.shared.applicationState == .active {
+        } else if let id, value.connected, value.state.active,
+            UIApplication.shared.applicationState == .active
+        {
             guard storage.defaults.object(forKey: "dismissedJob") as? Int64 != id else { return }
             // A dismissal can happen while the app is suspended. Do not start
             // the same activity again until the prior eight-hour limit passes.
