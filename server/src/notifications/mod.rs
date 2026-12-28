@@ -92,6 +92,15 @@ fn unexpected_pause(state: &PrinterState) -> bool {
     !state.alerts.filament_required && !matches!(state.alerts.stage, Some(5 | 16 | 30))
 }
 
+// The 4 KiB push-to-start payload can contain three names after JSON escaping.
+fn label(text: &str) -> String {
+    let mut label: String = text.chars().take(160).collect();
+    if label.len() < text.len() {
+        label.push('…');
+    }
+    label
+}
+
 pub async fn sync(
     db: &mut SqliteConnection,
     environment: Environment,
@@ -196,7 +205,7 @@ pub async fn schedule(
             .as_deref()
             .unwrap_or(&state.printer_name);
         let payload = json!({
-            "aps":{"alert":{"title":title,"body":body},"sound":"default","thread-id":"print"},
+            "aps":{"alert":{"title":title,"body":label(body)},"sound":"default","thread-id":"print"},
             "job_id":job_id,"kind":kind,
         });
         queue(

@@ -59,6 +59,9 @@ only tests HTTP availability. Check the authenticated status for freshness.
 A separate task sends pending requests to APNs over HTTP/2. A unique key
 per device, environment and job prevents duplicate terminal alerts. A
 short delay allows a resume or filament event to suppress a pause alert.
+The server shortens long display names in alerts to stay within the
+[APNs payload limit](https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification).
+This does not change the name in history.
 Disconnects do not send alerts. Delivery uses the current device token,
 bounded retries and expiry times. An APNs response confirms acceptance only.
 A crash after acceptance and before the database commit can cause a retry.

@@ -5,7 +5,7 @@ use serde_json::json;
 use sqlx::{SqliteConnection, types::Json};
 use uuid::Uuid;
 
-use super::{Environment, Message, queue};
+use super::{Environment, Message, label, queue};
 use crate::{
     lifecycle::Job,
     state::{Connection, Phase, PrinterState},
@@ -70,13 +70,15 @@ pub async fn start(
     .bind(env)
     .fetch_all(&mut *db)
     .await?;
+    let name = label(&state.printer_name);
+    let file = state.print.filename.as_deref().map(label);
     for device in devices {
         let payload = json!({"aps":{
             "event":"start","timestamp":now,"stale-date":now+STALE,
             "input-push-token":1,"attributes-type":"PrintAttributes",
-            "attributes":{"printerName":state.printer_name,"jobID":job_id,"filename":state.print.filename},
+            "attributes":{"printerName":name,"jobID":job_id,"filename":file},
             "content-state":Content::from_state(state),
-            "alert":{"title":"Print started","body":state.print.filename.as_ref().unwrap_or(&state.printer_name)}
+            "alert":{"title":"Print started","body":file.as_ref().unwrap_or(&name)}
         }});
         // A foreground app can register its local activity during this delay.
         queue(

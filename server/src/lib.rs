@@ -138,7 +138,9 @@ async fn process(
                 && (next.print.estimated_completion_at != last.print.estimated_completion_at
                     || next.alerts != last.alerts
                     || next.connection_state != last.connection_state
-                    || last_saved.elapsed() >= Duration::from_secs(600));
+                    // A checkpoint might not have sent an update. Check often
+                    // enough to refresh after 10 minutes, before the 15-minute stale date.
+                    || last_saved.elapsed() >= Duration::from_secs(120));
             if changes.checkpoint || refresh_live {
                 while let Err(error) =
                     storage::save(&db, &tracker, &next, &changes, environment).await

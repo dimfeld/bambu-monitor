@@ -405,3 +405,86 @@ async fn failure_during_checkpoint_rolls_back_jobs_events_and_outbox_together() 
         "completed"
     );
 }
+
+#[tokio::test]
+async fn long_unicode_names_fit_the_apns_payload_without_truncating_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = storage::open(&dir.path().join("names.sqlite"))
+        .await
+        .unwrap();
+    let device = Uuid::new_v4().to_string();
+    let registration = json!({
+        "device_id":device, "token":"31".repeat(32), "push_to_start_token":"32".repeat(32),
+        "environment":"sandbox", "preferences":{"started":true,"live_activities":true}
+    });
+    assert_eq!(
+        request(&db, "devices", Method::POST, registration).await,
+        200
+    );
+    let mut state = PrinterState::new("A1", "A1", false);
+    let mut tracker = Tracker::default();
+    state.print.filename = Some("🧩".repeat(512));
+    step(&db, &mut tracker, &mut state, Phase::Preparing).await;
+    let now = Utc::now().timestamp() + 30;
+    for kind in ["started", "live_start"] {
+        let delivery = next(&db, ENV, now).await.unwrap().unwrap();
+        assert_eq!(delivery.kind, kind);
+        let bytes = serde_json::to_vec(&delivery.payload.0).unwrap();
+        assert!(bytes.len() <= 4096, "{kind} has {} bytes", bytes.len());
+        finish(&db, ENV, &delivery, Outcome::Accepted, now)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        storage::job(&db, 1).await.unwrap().unwrap().filename,
+        state.print.filename
+    );
+}
+
+#[tokio::test]
+async fn live_updates_follow_eta_changes_refresh_and_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = storage::open(&dir.path().join("eta.sqlite")).await.unwrap();
+    let device = Uuid::new_v4().to_string();
+    register(&db, &device, 1, json!({"live_activities":true})).await;
+    let mut s = PrinterState::default();
+    let mut t = Tracker::default();
+    step(&db, &mut t, &mut s, Phase::Preparing).await;
+    let route = format!("devices/{device}/activities/long");
+    let info = json!({"job_id":1, "token":"33".repeat(32)});
+    assert_eq!(request(&db, &route, Method::PUT, info).await, 204);
+    let now: i64 = sqlx::query_scalar("SELECT registered FROM live_activities")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    for (elapsed, eta, should_update) in [
+        (0, 3600, true),
+        (20, 3719, false),
+        (30, 3720, true),
+        (629, 3720, false),
+        (630, 3720, true),
+        (8 * 3600 + 1, 4800, false),
+    ] {
+        let at = now + elapsed;
+        s.print.estimated_completion_at = chrono::DateTime::from_timestamp(now + eta, 0);
+        let mut tx = db.begin().await.unwrap();
+        live_activity::sync(&mut tx, ENV, &s, at).await.unwrap();
+        tx.commit().await.unwrap();
+        let msg = next(&db, ENV, at).await.unwrap();
+        assert_eq!(msg.is_some(), should_update, "after {elapsed} seconds");
+        if let Some(delivery) = msg {
+            assert_eq!(delivery.kind, "live_update");
+            assert_eq!(delivery.payload["aps"]["stale-date"], at + 900);
+            finish(&db, ENV, &delivery, Outcome::Accepted, at)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM live_activities")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
+}
