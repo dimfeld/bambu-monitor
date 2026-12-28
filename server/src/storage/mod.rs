@@ -89,8 +89,7 @@ pub async fn save(
         }
     }
     if let Some(env) = environment {
-        crate::notifications::live_activity::sync(&mut tx, env, state, Utc::now().timestamp())
-            .await?;
+        crate::notifications::sync(&mut tx, env, state, Utc::now().timestamp()).await?;
     }
     let data = Checkpoint {
         tracker: tracker.clone(),

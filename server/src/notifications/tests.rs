@@ -196,6 +196,16 @@ async fn schedules_start_updates_coalescing_rotation_and_end_independently() {
     assert_eq!(start.payload["aps"]["attributes"]["jobID"], 1);
     assert_eq!(start.payload["aps"]["input-push-token"], 1);
     assert_eq!(start.payload["aps"]["event"], "start");
+    let reg = json!({
+        "device_id":device,"token":"11".repeat(32),"push_to_start_token":"55".repeat(32),
+        "environment":"sandbox","preferences":{"live_activities":true,"completed":false}
+    });
+    assert_eq!(request(&db, "devices", Method::POST, reg).await, 200);
+    finish(&db, ENV, &start, Outcome::RemoveToken, now)
+        .await
+        .unwrap();
+    let start = next(&db, ENV, now + 10).await.unwrap().unwrap();
+    assert_eq!(start.token, "55".repeat(32));
     finish(&db, ENV, &start, Outcome::Accepted, now)
         .await
         .unwrap();
@@ -221,7 +231,11 @@ async fn schedules_start_updates_coalescing_rotation_and_end_independently() {
     assert!(next(&db, ENV, now + 10).await.unwrap().is_none());
     s.print.progress_percent = Some(32);
     step(&db, &mut t, &mut s, Phase::Printing).await;
+    let in_flight = next(&db, ENV, now + 10).await.unwrap().unwrap();
     assert_eq!(request(&db, &route, Method::PUT, activity("44")).await, 204);
+    finish(&db, ENV, &in_flight, Outcome::RemoveToken, now)
+        .await
+        .unwrap();
     let rotated = next(&db, ENV, now + 10).await.unwrap().unwrap();
     assert_eq!(rotated.token, "44".repeat(32));
     s.alerts.stage = Some(16);
@@ -280,4 +294,114 @@ async fn a_locally_started_activity_cancels_the_remote_start_and_dismissal_stops
     s.print.progress_percent = Some(32);
     step(&db, &mut t, &mut s, Phase::Printing).await;
     assert!(next(&db, ENV, now).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_late_manual_pause_reason_suppresses_the_pending_alert() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = storage::open(&dir.path().join("manual.sqlite"))
+        .await
+        .unwrap();
+    register(&db, &Uuid::new_v4().to_string(), 4, json!({})).await;
+    let mut state = PrinterState::default();
+    let mut tracker = Tracker::default();
+    step(&db, &mut tracker, &mut state, Phase::Printing).await;
+    step(&db, &mut tracker, &mut state, Phase::Paused).await;
+    let later = Utc::now().timestamp() + 10;
+    assert_eq!(next(&db, ENV, later).await.unwrap().unwrap().kind, "paused");
+    // The stage can arrive in a separate patch within the five-second delay.
+    state.alerts.stage = Some(16);
+    let changes = tracker.observe(&mut state, Utc::now());
+    assert!(changes.events.is_empty());
+    storage::save(&db, &tracker, &state, &changes, Some(ENV))
+        .await
+        .unwrap();
+    assert!(next(&db, ENV, later).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_invalid_old_token_does_not_drop_a_delivery_to_a_new_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = storage::open(&dir.path().join("rotation.sqlite"))
+        .await
+        .unwrap();
+    let device = Uuid::new_v4().to_string();
+    register(&db, &device, 1, json!({})).await;
+    let mut state = PrinterState::default();
+    let mut tracker = Tracker::default();
+    step(&db, &mut tracker, &mut state, Phase::Printing).await;
+    step(&db, &mut tracker, &mut state, Phase::Failed).await;
+    let now = Utc::now().timestamp();
+    let old = next(&db, ENV, now).await.unwrap().unwrap();
+    register(&db, &device, 2, json!({})).await;
+    finish(&db, ENV, &old, Outcome::RemoveToken, now)
+        .await
+        .unwrap();
+    let retry = next(&db, ENV, now + 15)
+        .await
+        .unwrap()
+        .expect("retry the new token");
+    assert_eq!(retry.token, hex::encode([2; 32]));
+    assert_eq!(retry.apns_id, old.apns_id);
+    finish(&db, ENV, &retry, Outcome::Accepted, now + 15)
+        .await
+        .unwrap();
+    assert!(next(&db, ENV, now + 30).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn failure_during_checkpoint_rolls_back_jobs_events_and_outbox_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = storage::open(&dir.path().join("atomic.sqlite"))
+        .await
+        .unwrap();
+    register(&db, &Uuid::new_v4().to_string(), 42, json!({})).await;
+    let mut state = PrinterState::default();
+    let mut tracker = Tracker::default();
+    step(&db, &mut tracker, &mut state, Phase::Preparing).await;
+    sqlx::query(
+        "CREATE TRIGGER fail_save BEFORE UPDATE ON checkpoint
+        BEGIN SELECT RAISE(ABORT, 'test write failure'); END",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    state.print.state = Phase::Completed;
+    let changes = tracker.observe(&mut state, Utc::now());
+    assert!(
+        storage::save(&db, &tracker, &state, &changes, Some(ENV))
+            .await
+            .is_err()
+    );
+    let mut restored = PrinterState::default();
+    storage::restore(&db, &mut restored).await.unwrap();
+    assert_eq!(restored.print.state, Phase::Preparing);
+    assert_eq!(storage::job(&db, 1).await.unwrap().unwrap().outcome, None);
+    assert_eq!(storage::events(&db, 1).await.unwrap().len(), 1);
+    assert!(
+        next(&db, ENV, Utc::now().timestamp())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    sqlx::query("DROP TRIGGER fail_save")
+        .execute(&db)
+        .await
+        .unwrap();
+    storage::save(&db, &tracker, &state, &changes, Some(ENV))
+        .await
+        .unwrap();
+    assert_eq!(
+        storage::job(&db, 1).await.unwrap().unwrap().outcome,
+        Some(Phase::Completed)
+    );
+    assert_eq!(storage::events(&db, 1).await.unwrap().len(), 2);
+    assert_eq!(
+        next(&db, ENV, Utc::now().timestamp())
+            .await
+            .unwrap()
+            .unwrap()
+            .kind,
+        "completed"
+    );
 }

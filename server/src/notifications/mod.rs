@@ -88,6 +88,31 @@ pub async fn test_push(
     },now).await
 }
 
+fn unexpected_pause(state: &PrinterState) -> bool {
+    !state.alerts.filament_required && !matches!(state.alerts.stage, Some(5 | 16 | 30))
+}
+
+pub async fn sync(
+    db: &mut SqliteConnection,
+    environment: Environment,
+    state: &PrinterState,
+    now: i64,
+) -> sqlx::Result<()> {
+    // A patch with the pause reason can follow the pause event.
+    if let Some(job) = state.print.job_id
+        && state.print.state == crate::state::Phase::Paused
+        && !unexpected_pause(state)
+    {
+        sqlx::query(
+            "UPDATE outbox SET status='dropped' WHERE job_id=? AND kind='paused' AND status='pending'",
+        )
+        .bind(job)
+        .execute(&mut *db)
+        .await?;
+    }
+    live_activity::sync(db, environment, state, now).await
+}
+
 pub async fn schedule(
     db: &mut SqliteConnection,
     environment: Environment,
@@ -137,13 +162,7 @@ pub async fn schedule(
         let (kind, title) = match event.kind {
             Kind::PrintCompleted if p.completed => ("completed", "Print complete"),
             Kind::PrintFailed if p.failed => ("failed", "Print failed"),
-            Kind::PrintPaused
-                if p.paused
-                    && !state.alerts.filament_required
-                    && !matches!(state.alerts.stage, Some(5 | 16 | 30)) =>
-            {
-                ("paused", "Print paused")
-            }
+            Kind::PrintPaused if p.paused && unexpected_pause(state) => ("paused", "Print paused"),
             Kind::FilamentRequired if p.filament => ("filament", "Check the filament"),
             Kind::PrintStarted if p.started && event.metadata["observed_start"] == true => {
                 ("started", "Print started")
@@ -237,6 +256,36 @@ async fn next(db: &SqlitePool, env: Environment, now: i64) -> sqlx::Result<Optio
     .await
 }
 
+// A token can rotate while APNs processes the request. Only invalidate the
+// exact token used for this delivery. A newer registration can take its place.
+async fn invalidate(
+    db: &mut SqliteConnection,
+    env: Environment,
+    delivery: &Delivery,
+) -> sqlx::Result<bool> {
+    let result = if let Some(id) = &delivery.activity_id {
+        sqlx::query("DELETE FROM live_activities WHERE device_id=? AND activity_id=? AND token=?")
+            .bind(&delivery.device_id)
+            .bind(id)
+            .bind(&delivery.token)
+            .execute(db)
+            .await?
+    } else {
+        let statement = if delivery.kind == "live_start" {
+            "UPDATE devices SET start_token=NULL WHERE id=? AND environment=? AND start_token=?"
+        } else {
+            "DELETE FROM devices WHERE id=? AND environment=? AND token=?"
+        };
+        sqlx::query(statement)
+            .bind(&delivery.device_id)
+            .bind(env)
+            .bind(&delivery.token)
+            .execute(db)
+            .await?
+    };
+    Ok(result.rows_affected() != 0)
+}
+
 async fn finish(
     db: &SqlitePool,
     env: Environment,
@@ -248,21 +297,15 @@ async fn finish(
     let mut due = now;
     let status = match outcome {
         Outcome::Accepted => "sent",
-        Outcome::RemoveToken if delivery.kind == "live_start" => {
-            sqlx::query("UPDATE devices SET start_token=NULL WHERE id=? AND environment=? AND start_token=?")
-                .bind(&delivery.device_id).bind(env).bind(&delivery.token).execute(&mut *tx).await?;
-            "dropped"
-        }
-        Outcome::RemoveToken if delivery.activity_id.is_some() => "dropped",
         Outcome::RemoveToken => {
-            // A fresh registration may have replaced the invalid token in flight.
-            sqlx::query("DELETE FROM devices WHERE id=? AND environment=? AND token=?")
-                .bind(&delivery.device_id)
-                .bind(env)
-                .bind(&delivery.token)
-                .execute(&mut *tx)
-                .await?;
-            "dropped"
+            if invalidate(&mut tx, env, delivery).await?
+                || delivery.attempts >= 8
+                || now >= delivery.expires
+            {
+                "dropped"
+            } else {
+                "pending"
+            }
         }
         Outcome::Retry(minimum) if delivery.attempts < 8 => {
             let delay = (5_i64 << delivery.attempts).max(minimum);
@@ -285,15 +328,8 @@ async fn finish(
     .bind(&delivery.apns_id)
     .execute(&mut *tx)
     .await?;
-    if let Some(id) = &delivery.activity_id
-        && (outcome == Outcome::RemoveToken || (delivery.kind == "live_end" && status != "pending"))
-    {
-        sqlx::query("DELETE FROM live_activities WHERE device_id=? AND activity_id=? AND token=?")
-            .bind(&delivery.device_id)
-            .bind(id)
-            .bind(&delivery.token)
-            .execute(&mut *tx)
-            .await?;
+    if delivery.kind == "live_end" && status != "pending" && outcome != Outcome::RemoveToken {
+        invalidate(&mut tx, env, delivery).await?;
     }
     tx.commit().await
 }
