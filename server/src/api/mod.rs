@@ -13,7 +13,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use futures_util::Stream;
 use serde_json::json;
@@ -39,6 +39,10 @@ pub fn router(app: App, token: &str) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/devices", post(devices::register))
+        .route(
+            "/devices/{id}/activities/{activity}",
+            put(devices::activity).delete(devices::remove_activity),
+        )
         .route("/devices/{id}", delete(devices::unregister))
         .route("/devices/{id}/test", post(devices::test))
         .route("/history", get(history::list))

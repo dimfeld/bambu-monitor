@@ -1,4 +1,5 @@
 pub mod apns;
+pub mod live_activity;
 
 use std::time::Duration;
 
@@ -33,6 +34,7 @@ pub struct Preferences {
     pub paused: bool,
     pub filament: bool,
     pub started: bool,
+    pub live_activities: bool,
 }
 
 impl Default for Preferences {
@@ -43,6 +45,7 @@ impl Default for Preferences {
             paused: true,
             filament: true,
             started: false,
+            live_activities: false,
         }
     }
 }
@@ -52,6 +55,7 @@ struct Message<'a> {
     environment: Environment,
     event_id: Option<i64>,
     job_id: Option<i64>,
+    activity_id: Option<&'a str>,
     kind: &'a str,
     key: String,
     payload: Value,
@@ -62,11 +66,11 @@ struct Message<'a> {
 
 async fn queue(db: &mut SqliteConnection, message: Message<'_>, now: i64) -> sqlx::Result<bool> {
     let rows = sqlx::query("INSERT INTO outbox
-        (device_id,environment,event_id,job_id,kind,dedupe_key,apns_id,payload,priority,created,due,expires)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id,environment,dedupe_key) DO NOTHING")
+        (device_id,environment,event_id,job_id,kind,dedupe_key,apns_id,payload,priority,created,due,expires,activity_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id,environment,dedupe_key) DO NOTHING")
         .bind(message.device).bind(message.environment).bind(message.event_id).bind(message.job_id)
         .bind(message.kind).bind(message.key).bind(Uuid::new_v4().to_string()).bind(Json(message.payload))
-        .bind(message.priority).bind(now).bind(message.due).bind(message.expires)
+        .bind(message.priority).bind(now).bind(message.due).bind(message.expires).bind(message.activity_id)
         .execute(db).await?.rows_affected();
     Ok(rows == 1)
 }
@@ -78,7 +82,7 @@ pub async fn test_push(
 ) -> sqlx::Result<bool> {
     let now = Utc::now().timestamp();
     queue(db,Message {
-        device,environment,event_id:None,job_id:None,kind:"test",key:format!("test:{}",now/60),
+        device,environment,activity_id:None,event_id:None,job_id:None,kind:"test",key:format!("test:{}",now/60),
         payload:json!({"aps":{"alert":{"title":"Bambu Monitor","body":"Test notification received."},"sound":"default"}}),
         priority:10,due:now,expires:now+120,
     },now).await
@@ -117,8 +121,11 @@ pub async fn schedule(
         event.kind,
         Kind::PrintCompleted | Kind::PrintFailed | Kind::PrintCancelled | Kind::TrackingEnded
     ) {
-        sqlx::query("UPDATE outbox SET status='dropped' WHERE job_id=? AND status='pending' AND kind='started'")
+        sqlx::query("UPDATE outbox SET status='dropped' WHERE job_id=? AND status='pending' AND kind IN ('started','live_start')")
             .bind(job_id).execute(&mut *db).await?;
+    }
+    if event.kind == Kind::PrintStarted && event.metadata["observed_start"] == true {
+        live_activity::start(db, environment, state, job_id, event_id, now).await?;
     }
     let devices = sqlx::query_as::<_, (String, Json<Preferences>)>(
         "SELECT id,preferences FROM devices WHERE environment=?",
@@ -179,6 +186,7 @@ pub async fn schedule(
                 device: &device,
                 environment,
                 event_id: Some(event_id),
+                activity_id: None,
                 job_id: Some(job_id),
                 kind,
                 key,
@@ -200,6 +208,7 @@ pub async fn schedule(
 pub struct Delivery {
     id: i64,
     device_id: String,
+    activity_id: Option<String>,
     token: String,
     apns_id: String,
     kind: String,
@@ -211,9 +220,16 @@ pub struct Delivery {
 
 async fn next(db: &SqlitePool, env: Environment, now: i64) -> sqlx::Result<Option<Delivery>> {
     sqlx::query_as(
-        "SELECT o.id,o.device_id,d.token,o.apns_id,o.kind,o.payload,o.priority,o.expires,o.attempts
+        "SELECT o.id,o.device_id,o.activity_id,
+        CASE WHEN o.kind='live_start' THEN d.start_token WHEN o.activity_id IS NOT NULL
+            THEN a.token ELSE d.token END AS token,
+        o.apns_id,o.kind,o.payload,o.priority,o.expires,o.attempts
         FROM outbox o JOIN devices d ON d.id=o.device_id AND d.environment=o.environment
-        WHERE o.status='pending' AND o.environment=? AND o.due<=? ORDER BY o.due,o.id LIMIT 1",
+        LEFT JOIN live_activities a ON a.device_id=o.device_id AND a.activity_id=o.activity_id
+        WHERE o.status='pending' AND o.environment=? AND o.due<=?
+        AND (o.kind!='live_start' OR d.start_token IS NOT NULL)
+        AND (o.activity_id IS NULL OR a.token IS NOT NULL)
+        ORDER BY o.due,o.id LIMIT 1",
     )
     .bind(env)
     .bind(now)
@@ -232,6 +248,12 @@ async fn finish(
     let mut due = now;
     let status = match outcome {
         Outcome::Accepted => "sent",
+        Outcome::RemoveToken if delivery.kind == "live_start" => {
+            sqlx::query("UPDATE devices SET start_token=NULL WHERE id=? AND environment=? AND start_token=?")
+                .bind(&delivery.device_id).bind(env).bind(&delivery.token).execute(&mut *tx).await?;
+            "dropped"
+        }
+        Outcome::RemoveToken if delivery.activity_id.is_some() => "dropped",
         Outcome::RemoveToken => {
             // A fresh registration may have replaced the invalid token in flight.
             sqlx::query("DELETE FROM devices WHERE id=? AND environment=? AND token=?")
@@ -263,6 +285,16 @@ async fn finish(
     .bind(&delivery.apns_id)
     .execute(&mut *tx)
     .await?;
+    if let Some(id) = &delivery.activity_id
+        && (outcome == Outcome::RemoveToken || (delivery.kind == "live_end" && status != "pending"))
+    {
+        sqlx::query("DELETE FROM live_activities WHERE device_id=? AND activity_id=? AND token=?")
+            .bind(&delivery.device_id)
+            .bind(id)
+            .bind(&delivery.token)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await
 }
 

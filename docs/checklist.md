@@ -5,7 +5,7 @@
 - [x] Share the on-demand camera and test frame handling.
 - [x] Store print history and recover print identity after a restart.
 - [x] Register devices and send notifications with a durable delivery queue.
-- [ ] Support ActivityKit push-to-start, updates and end events.
+- [x] Support ActivityKit push-to-start, updates and end events.
 - [ ] Build the iPhone dashboard, camera, history, settings and Live Activity.
 - [ ] Test the app and the server together with the mock printer.
 - [ ] Document the API, systemd service, private network and iPhone setup.

@@ -80,6 +80,12 @@ impl Apns {
             Environment::Sandbox => "api.sandbox.push.apple.com",
             Environment::Production => "api.push.apple.com",
         };
+        let live = item.kind.starts_with("live_");
+        let topic = if live {
+            format!("{}.push-type.liveactivity", self.bundle)
+        } else {
+            self.bundle.clone()
+        };
         let url = format!("https://{host}/3/device/{}", item.token);
         Ok(self
             .client
@@ -89,8 +95,11 @@ impl Apns {
             .header("apns-collapse-id", &item.apns_id)
             .header("apns-priority", item.priority.to_string())
             .header("apns-expiration", item.expires.to_string())
-            .header("apns-topic", &self.bundle)
-            .header("apns-push-type", "alert")
+            .header("apns-topic", topic)
+            .header(
+                "apns-push-type",
+                if live { "liveactivity" } else { "alert" },
+            )
             .json(&item.payload.0))
     }
 
@@ -171,6 +180,7 @@ mod tests {
         let item = Delivery {
             id: 1,
             device_id: "demo".into(),
+            activity_id: None,
             token: "1".repeat(64),
             apns_id: uuid::Uuid::new_v4().to_string(),
             kind: "completed".into(),
@@ -213,6 +223,16 @@ mod tests {
         assert_eq!(
             make(&mut prod, 200).url().host_str(),
             Some("api.push.apple.com")
+        );
+        let live = Delivery {
+            kind: "live_update".into(),
+            ..item
+        };
+        let request = prod.request(&live, 210).unwrap().build().unwrap();
+        assert_eq!(request.headers()["apns-push-type"], "liveactivity");
+        assert_eq!(
+            request.headers()["apns-topic"],
+            "org.example.monitor.push-type.liveactivity"
         );
     }
 }

@@ -106,6 +106,7 @@ async fn process(
     mut tracker: lifecycle::Tracker,
     environment: Option<notifications::Environment>,
 ) {
+    let mut last_saved = tokio::time::Instant::now();
     while let Some(input) = inputs.recv().await {
         let last = states.borrow().clone();
         let is_camera = matches!(input, Input::Camera(_));
@@ -132,7 +133,13 @@ async fn process(
         next.revision = last.revision + 1;
         if !is_camera {
             let changes = tracker.observe(&mut next, Utc::now());
-            if changes.checkpoint {
+            let refresh_live = environment.is_some()
+                && next.print.state.active()
+                && (next.print.estimated_completion_at != last.print.estimated_completion_at
+                    || next.alerts != last.alerts
+                    || next.connection_state != last.connection_state
+                    || last_saved.elapsed() >= Duration::from_secs(600));
+            if changes.checkpoint || refresh_live {
                 while let Err(error) =
                     storage::save(&db, &tracker, &next, &changes, environment).await
                 {
@@ -143,6 +150,7 @@ async fn process(
                     next.revision += 1;
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
+                last_saved = tokio::time::Instant::now();
             }
         }
         states.send_replace(Arc::new(next));
