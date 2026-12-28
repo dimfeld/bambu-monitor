@@ -1,0 +1,13 @@
+{"print":{"gcode_state":"PREPARE","subtask_name":"Vase.3mf","subtask_id":"123"}}
+{"print":{"gcode_state":"RUNNING","mc_percent":"15","total_layer_num":64}}
+{"connection":"disconnected"}
+{bad
+{"print":{"mc_percent":32}}
+{"print":{"gcode_state":"PAUSE","stg_cur":6}}
+{"print":{"gcode_state":"PAUSE","stg_cur":6}}
+{"print":{"gcode_state":"RUNNING","stg_cur":0}}
+{"print":{"gcode_state":"FINISH","mc_percent":100}}
+{"print":{"gcode_state":"FINISH","mc_percent":100}}
+{"print":{"gcode_state":"PREPARE","subtask_name":"Vase.3mf","subtask_id":"124"}}
+{"print":{"gcode_state":"RUNNING","mc_percent":7}}
+{"print":{"gcode_state":"FAILED","print_error":123}}

@@ -8,10 +8,51 @@ use uuid::Uuid;
 use super::{Input, protocol::Report};
 use crate::{config::Scenario, state::Connection};
 
-pub async fn run(scenario: Scenario, tick: Duration, tx: mpsc::Sender<Input>) {
+pub async fn replay(lines: String, tick: Duration, tx: mpsc::Sender<Input>) {
+    for line in lines.lines() {
+        let input = match Report::parse(line.as_bytes()) {
+            Ok(report) => Some(Input::Report(report)),
+            Err(super::protocol::ReportError::Unrelated) => {
+                #[derive(serde::Deserialize)]
+                struct Link {
+                    connection: Connection,
+                }
+                serde_json::from_str::<Link>(line)
+                    .ok()
+                    .map(|l| Input::Connection(l.connection))
+            }
+            Err(error) => {
+                warn!(%error, "Ignored mock report");
+                None
+            }
+        };
+        if let Some(input) = input
+            && tx.send(input).await.is_err()
+        {
+            return;
+        }
+        sleep(tick).await;
+    }
+    tx.closed().await;
+}
+
+pub async fn run(
+    scenario: Scenario,
+    tick: Duration,
+    resume: crate::state::Print,
+    tx: mpsc::Sender<Input>,
+) {
+    let mut resume = resume.state.active().then_some(resume);
     loop {
-        let id = Uuid::new_v4().to_string();
-        for progress in 0..=100 {
+        let (id, start) = match resume.take() {
+            Some(job) => (
+                job.printer_job_id
+                    .unwrap_or_else(|| Uuid::new_v4().to_string()),
+                i32::from(job.progress_percent.unwrap_or(0)),
+            ),
+            None => (Uuid::new_v4().to_string(), 0),
+        };
+        for progress in start..=100 {
             if progress == 25 {
                 match scenario {
                     Scenario::Disconnect => {

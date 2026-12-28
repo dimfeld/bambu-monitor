@@ -26,6 +26,7 @@ async fn health_is_independent_and_all_data_is_private() {
     let (_, states) = watch::channel(Arc::new(PrinterState::new("demo", "Demo", false)));
     let app = router(
         App {
+            db: sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap(),
             camera: None,
             states,
             stop: CancellationToken::new(),
@@ -67,6 +68,7 @@ async fn slow_and_reconnecting_clients_receive_the_latest_snapshot() {
     let stop = CancellationToken::new();
     let app = router(
         App {
+            db: sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap(),
             camera: None,
             states,
             stop: stop.clone(),
@@ -116,6 +118,7 @@ async fn snapshot_and_multipart_stream_share_a_valid_frame() {
     let stop = CancellationToken::new();
     let app = router(
         App {
+            db: sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap(),
             camera: Some(camera),
             states,
             stop: stop.clone(),

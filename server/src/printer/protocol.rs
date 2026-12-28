@@ -87,14 +87,26 @@ fn identifier(v: &Value) -> Option<String> {
 }
 
 fn job_identity(previous: &Option<String>, p: &Map<String, Value>) -> Option<String> {
+    if let Some(v) = p.get("subtask_id") {
+        if v.is_null() {
+            return None;
+        }
+        if let Some(id) = identifier(v) {
+            if !id.is_empty() && id != "0" {
+                return Some(id);
+            }
+            if !p.contains_key("task_id") {
+                return None;
+            }
+        }
+    } else if previous.as_ref().is_some_and(|id| !id.starts_with("task:")) {
+        return previous.clone();
+    }
     let mut id = previous.clone();
-    let key = p
-        .get("subtask_id")
-        .filter(|v| !matches!(identifier(v).as_deref(), Some("" | "0")) && !v.is_null())
-        .or_else(|| p.get("task_id"))
-        .or_else(|| p.get("subtask_id"));
-    patch(&mut id, key, identifier);
-    id.filter(|s| !s.is_empty() && s != "0")
+    patch(&mut id, p.get("task_id"), |v| {
+        identifier(v).map(|s| format!("task:{s}"))
+    });
+    id.filter(|s| s != "task:" && s != "task:0")
 }
 
 fn warnings(v: &Value) -> Option<Vec<String>> {
@@ -122,7 +134,7 @@ pub fn reduce(old: &PrinterState, report: &Report, now: DateTime<Utc>) -> Printe
         print.state = print.raw_state.as_deref().map_or(Phase::Unknown, phase);
     }
     let id = job_identity(&old.print.printer_job_id, p);
-    let new_id = matches!((&old.print.printer_job_id, &id), (Some(a), Some(b)) if a != b);
+    let new_id = crate::state::different_jobs(&old.print.printer_job_id, &id);
     let fresh = print.state.active()
         && (old.print.state.terminal() || old.print.state == Phase::Idle || new_id);
     if fresh {

@@ -114,3 +114,9 @@ impl PrinterState {
         }
     }
 }
+
+// Subtask IDs take precedence over fallback task IDs. Learning a more
+// specific identifier during a print does not establish a new job.
+pub fn different_jobs(a: &Option<String>, b: &Option<String>) -> bool {
+    matches!((a, b), (Some(a),Some(b)) if a.starts_with("task:") == b.starts_with("task:") && a != b)
+}

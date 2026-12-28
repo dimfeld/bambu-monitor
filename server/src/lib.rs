@@ -1,7 +1,9 @@
 pub mod api;
 pub mod config;
+pub mod lifecycle;
 pub mod printer;
 pub mod state;
+pub mod storage;
 
 use std::{sync::Arc, time::Duration};
 
@@ -25,7 +27,10 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
     let (id, name) = access.as_ref().map_or(("mock-a1", "Bambu A1 · Demo"), |p| {
         (p.printer.serial.as_str(), p.printer.name.as_str())
     });
-    let initial = PrinterState::new(id, name, settings.config.camera.enabled);
+    let mut initial = PrinterState::new(id, name, settings.config.camera.enabled);
+    let db = storage::open(&settings.config.server.database).await?;
+    let tracker = storage::restore(&db, &mut initial).await?;
+    let resume = initial.print.clone();
     let (states, rx) = watch::channel(Arc::new(initial));
     let (tx, inputs) = mpsc::channel(32);
     let mut tasks = JoinSet::new();
@@ -36,6 +41,7 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
         camera
     });
     let app = api::App {
+        db: db.clone(),
         camera,
         states: rx,
         stop: stop.clone(),
@@ -46,9 +52,11 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
         access,
         settings.scenario,
         settings.tick,
+        settings.replay,
+        resume,
         tx,
     ));
-    tasks.spawn(process(inputs, states));
+    tasks.spawn(process(inputs, states, db.clone(), tracker));
     info!(listen = %listener.local_addr()?, "Monitor ready");
     let server = axum::serve(listener, router)
         .with_graceful_shutdown(stop.clone().cancelled_owned())
@@ -69,13 +77,20 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
         }
     }
     tasks.shutdown().await;
+    db.close().await;
     info!("Monitor stopped");
     Ok(())
 }
 
-async fn process(mut inputs: mpsc::Receiver<Input>, states: watch::Sender<Arc<PrinterState>>) {
+async fn process(
+    mut inputs: mpsc::Receiver<Input>,
+    states: watch::Sender<Arc<PrinterState>>,
+    db: sqlx::SqlitePool,
+    mut tracker: lifecycle::Tracker,
+) {
     while let Some(input) = inputs.recv().await {
         let last = states.borrow().clone();
+        let is_camera = matches!(input, Input::Camera(_));
         let mut next = match input {
             Input::Connection(connection_state) => {
                 if last.connection_state == connection_state {
@@ -97,6 +112,19 @@ async fn process(mut inputs: mpsc::Receiver<Input>, states: watch::Sender<Arc<Pr
             }
         };
         next.revision = last.revision + 1;
+        if !is_camera {
+            let changes = tracker.observe(&mut next, Utc::now());
+            if changes.checkpoint {
+                while let Err(error) = storage::save(&db, &tracker, &next, &changes).await {
+                    tracing::error!(%error, "Cannot save print changes. Retrying in two seconds");
+                    let mut stale = next.clone();
+                    stale.connection_state = state::Connection::Stale;
+                    states.send_replace(Arc::new(stale));
+                    next.revision += 1;
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
         states.send_replace(Arc::new(next));
     }
 }

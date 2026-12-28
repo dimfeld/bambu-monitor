@@ -24,12 +24,16 @@ pub async fn supervise(
     access: Option<Arc<PrinterAccess>>,
     scenario: Scenario,
     tick: Duration,
+    replay: Option<String>,
+    resume: crate::state::Print,
     tx: mpsc::Sender<Input>,
 ) {
     if let Some(access) = access {
         mqtt::supervise(access, tx).await;
+    } else if let Some(lines) = replay {
+        mock::replay(lines, tick, tx).await;
     } else {
-        mock::run(scenario, tick, tx).await;
+        mock::run(scenario, tick, resume, tx).await;
     }
 }
 

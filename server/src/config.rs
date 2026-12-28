@@ -26,6 +26,9 @@ pub struct Args {
     /// Repeat this scenario. A normal print takes about 100 ticks.
     #[arg(long, value_enum, default_value_t, requires = "mock_printer")]
     pub mock_scenario: Scenario,
+    /// Play a JSON Lines file once and hold the final snapshot.
+    #[arg(long, requires = "mock_printer", conflicts_with = "mock_scenario")]
+    pub mock_replay: Option<PathBuf>,
     #[arg(long, default_value_t = 1000, requires = "mock_printer",
         value_parser = clap::value_parser!(u64).range(10..=60_000))]
     pub mock_interval_ms: u64,
@@ -142,6 +145,7 @@ pub struct Settings {
     pub api_token: String,
     pub access: Option<PrinterAccess>,
     pub scenario: Scenario,
+    pub replay: Option<String>,
     pub tick: Duration,
 }
 
@@ -226,7 +230,23 @@ impl Args {
                 camera_pin,
             })
         };
+        let replay = if let Some(path) = self.mock_replay {
+            use std::io::Read;
+            let mut lines = String::new();
+            let max = 8 * 1024 * 1024;
+            fs::File::open(path)?
+                .take(max + 1)
+                .read_to_string(&mut lines)?;
+            ensure!(
+                !lines.trim().is_empty() && lines.len() <= max as usize,
+                "Use a nonempty replay file of at most 8 MiB"
+            );
+            Some(lines)
+        } else {
+            None
+        };
         Ok(Settings {
+            replay,
             config,
             api_token,
             access,
