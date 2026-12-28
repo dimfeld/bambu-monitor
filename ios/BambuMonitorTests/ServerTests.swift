@@ -4,6 +4,11 @@
     import XCTest
     @testable import BambuMonitor
 
+    private final class RotatingHost<Content: View>: UIHostingController<Content> {
+        var orientations: UIInterfaceOrientationMask = .allButUpsideDown
+        override var supportedInterfaceOrientations: UIInterfaceOrientationMask { orientations }
+    }
+
     /// Run with scripts/test-ios.py. Use a separate bundle and Keychain service.
     final class ServerTests: XCTestCase {
         @MainActor
@@ -20,22 +25,31 @@
             defer { try? monitor.forget() }
             let scene = try XCTUnwrap(
                 UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let appWindow = scene.keyWindow
+            let supported = UIApplication.shared.supportedInterfaceOrientations(for: appWindow)
+            XCTAssertTrue(supported.contains([.portrait, .landscapeLeft, .landscapeRight]))
             let testWindow = UIWindow(windowScene: scene)
             let client = try XCTUnwrap(monitor.client)
             let initial = try await client.status()
             XCTAssertEqual(initial.printerId, "mock-a1")
-            let host = UIHostingController(
+            let host = RotatingHost(
                 rootView: RootView(monitor: monitor).environment(\.scenePhase, .active))
             testWindow.rootViewController = host
             testWindow.makeKeyAndVisible()
-            defer { testWindow.isHidden = true }
+            defer {
+                testWindow.isHidden = true
+                testWindow.rootViewController = nil
+                appWindow?.makeKey()
+            }
 
-            func waitFor(_ predicate: () -> Bool) async throws {
+            func waitFor(line: UInt = #line, _ predicate: () -> Bool) async throws {
                 for _ in 0..<100 {
                     if predicate() { return }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                XCTFail("Timed out. Link \(monitor.link), camera \(monitor.camera.message ?? "no message").")
+                XCTFail(
+                    "Timed out. Link \(monitor.link), camera \(monitor.camera.message ?? "no message").",
+                    line: line)
             }
             func capture(_ name: String) async throws {
                 try await Task.sleep(for: .milliseconds(500))
@@ -65,6 +79,18 @@
             monitor.screen = .camera
             try await capture("Camera")
             XCTAssertTrue(monitor.camera.running)
+            host.orientations = .landscapeRight
+            host.setNeedsUpdateOfSupportedInterfaceOrientations()
+            try await waitFor { testWindow.bounds.width > testWindow.bounds.height }
+            try await capture("Landscape")
+            XCTAssertTrue(monitor.camera.running)
+            host.orientations = .portrait
+            host.setNeedsUpdateOfSupportedInterfaceOrientations()
+            try await waitFor { testWindow.bounds.width < testWindow.bounds.height }
+            monitor.screen = .dashboard
+            testWindow.overrideUserInterfaceStyle = .dark
+            try await capture("Dark dashboard")
+            testWindow.overrideUserInterfaceStyle = .light
             monitor.screen = .history
             try await waitFor { !monitor.camera.running }
             let jobs = try await client.history()
@@ -92,6 +118,22 @@
                 _ = try await wrong.status()
                 XCTFail("A wrong token must fail.")
             } catch APIError.unauthorized {}
+
+            // An offline opt-out can still be pending when the app restarts.
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let storage = LocalStorage(defaults: defaults)
+            storage.removalPending = true
+            let push = PushController(storage: storage)
+            push.configure(client: wrong, preferences: Preferences())
+            try await waitFor { push.status.contains("rejected") }
+            XCTAssertTrue(push.removingRegistration)
+            XCTAssertTrue(storage.removalPending)
+            let relaunched = PushController(storage: storage)
+            relaunched.configure(client: client, preferences: Preferences())
+            try await waitFor { !storage.removalPending }
+            XCTAssertFalse(relaunched.removingRegistration)
         }
     }
 #endif

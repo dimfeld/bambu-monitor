@@ -35,7 +35,9 @@ struct Dashboard: View {
                             }
                             PrintCard(print: snapshot.print).padding(18)
                         }
-                        .background(.background, in: RoundedRectangle(cornerRadius: 24))
+                        .background(
+                            Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 24))
                         TemperatureCard(temperatures: snapshot.temperatures)
                         if let date = snapshot.lastUpdateAt {
@@ -228,7 +230,8 @@ struct TemperatureCard: View {
                 "Bed", "square.3.layers.3d.bottom.filled", temperatures.bedActual, temperatures.bedTarget)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(18).background(.background, in: RoundedRectangle(cornerRadius: 20))
+        .padding(18).background(
+            Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func temperature(_ title: String, _ icon: String, _ value: Double?, _ target: Double?)

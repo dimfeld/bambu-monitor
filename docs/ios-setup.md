@@ -44,9 +44,11 @@ iOS asks. Use HTTP only for a simulator on loopback. On a physical phone,
 
 The app stores the bearer token in the device Keychain. The server address,
 preferences and last status are in the app's local settings. Changing the
-address requires a new token. **Forget server** removes the local settings
-and token. Keep the server reachable when you turn off notifications or
-remove it so the app can unregister.
+address requires a new token. If you turn off both alerts and Live Activities
+while offline, the app saves the removal request. It tries again when the
+connection returns or the app reopens. Check for a warning in **Settings**.
+After removal succeeds, use **Forget server** to remove the local settings
+and token. Once the token is gone the app cannot retry the removal.
 
 Check the connection state, revision and time of the last report in
 **Settings**. If the app shows cached data, check the private network,

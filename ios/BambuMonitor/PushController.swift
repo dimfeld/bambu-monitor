@@ -28,6 +28,7 @@ final class PushController {
     private(set) var status = "Notifications are off."
     private(set) var activityStatus: String?
     private(set) var registered = false
+    private(set) var removingRegistration = false
 
     init(storage: LocalStorage) {
         self.storage = storage
@@ -62,25 +63,22 @@ final class PushController {
     }
 
     func configure(client: APIClient?, preferences: Preferences, requestAccess: Bool = false) {
-        let wasEnabled = self.preferences.notifications || self.preferences.liveActivities
+        let wasEnabled = self.preferences.needsRegistration
         let stopActivities = self.preferences.liveActivities && !preferences.liveActivities
         self.client = client
         self.preferences = preferences
         registered = false
         registration?.cancel()
         if stopActivities { endAll() }
-        guard let client else { return }
-        if !preferences.notifications && !preferences.liveActivities {
+        guard client != nil else { return }
+        if !preferences.needsRegistration {
             status = "Notifications are off."
-            if wasEnabled {
-                registration = Task {
-                    do { try await client.unregister(device: device) } catch {
-                        if !Task.isCancelled { status = "Could not unregister. Check the server connection." }
-                    }
-                }
-            }
+            if wasEnabled { storage.removalPending = true }
+            refreshRegistration()
             return
         }
+        storage.removalPending = false
+        removingRegistration = false
         status = "Registering this iPhone…"
         registration = Task {
             if preferences.notifications && requestAccess {
@@ -107,18 +105,31 @@ final class PushController {
     }
 
     func refreshRegistration() {
-        guard let client, let deviceToken, preferences.notifications || preferences.liveActivities else {
-            return
-        }
+        guard let client else { return }
+        let remove = !preferences.needsRegistration
+        guard remove ? storage.removalPending : deviceToken != nil else { return }
         registration?.cancel()
-        let allowLive = preferences.liveActivities && ActivityAuthorizationInfo().areActivitiesEnabled
+        removingRegistration = remove
+        if remove { status = "Removing this iPhone from the server…" }
+        var effective = preferences
+        effective.liveActivities =
+            preferences.liveActivities && ActivityAuthorizationInfo().areActivitiesEnabled
         registration = Task {
             var delay = RetryDelay()
             while !Task.isCancelled {
                 do {
+                    if remove {
+                        try await client.unregister(device: device)
+                        try Task.checkCancellation()
+                        storage.removalPending = false
+                        removingRegistration = false
+                        status = "Notifications are off."
+                        return
+                    }
+                    guard let deviceToken else { return }
                     let enabled = try await client.register(
                         id: device, deviceToken: deviceToken, environment: environment,
-                        preferences: preferences, startToken: allowLive ? startToken : nil)
+                        preferences: effective, startToken: effective.liveActivities ? startToken : nil)
                     try Task.checkCancellation()
                     registered = enabled
                     if !enabled {
@@ -130,7 +141,7 @@ final class PushController {
                     status =
                         preferences.notifications && settings.authorizationStatus != .authorized
                         ? "Allow notifications in iPhone Settings." : "Registered for APNs (\(environment))."
-                    if allowLive {
+                    if effective.liveActivities {
                         for activity in Live.activities {
                             watch(activity)
                             if let token = activityTokens[activity.id] ?? activity.pushToken?.hex {
@@ -143,7 +154,10 @@ final class PushController {
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
-                    status = error.localizedDescription
+                    status =
+                        remove
+                        ? "The server can still send alerts. " + error.localizedDescription
+                        : error.localizedDescription
                     if let api = error as? APIError, api == .unauthorized || api == .status(400) { return }
                     try? await Task.sleep(for: delay.next())
                 }
@@ -161,12 +175,13 @@ final class PushController {
 
     func disconnect() {
         registration?.cancel()
-        if let client, preferences.notifications || preferences.liveActivities {
+        if let client, preferences.needsRegistration || storage.removalPending {
             Task { [device] in try? await client.unregister(device: device) }
         }
         endAll()
         client = nil
         registered = false
+        removingRegistration = false
         status = "Notifications are off."
         preferences = Preferences()
     }

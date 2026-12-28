@@ -51,6 +51,10 @@ struct LocalStorage {
     }
 
     var address: String { defaults.string(forKey: "server") ?? "" }
+    var removalPending: Bool {
+        get { defaults.bool(forKey: "removalPending") }
+        nonmutating set { defaults.set(newValue, forKey: "removalPending") }
+    }
     var preferences: Preferences {
         guard let data = defaults.data(forKey: "preferences"),
             let result = try? JSONDecoder().decode(Preferences.self, from: data)
@@ -83,7 +87,10 @@ struct LocalStorage {
     }
 
     func reset() {
-        for key in ["server", "preferences", "cache", "lastActivity", "lastActivityTime", "dismissedJob"] {
+        for key in [
+            "server", "preferences", "cache", "lastActivity", "lastActivityTime", "dismissedJob",
+            "removalPending",
+        ] {
             defaults.removeObject(forKey: key)
         }
     }

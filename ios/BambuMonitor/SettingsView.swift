@@ -55,7 +55,7 @@ struct SettingsView: View {
                         Text(
                             "Live Activities show the current print on the Lock Screen. Remote updates require APNs."
                         )
-                        if prefs.notifications || prefs.liveActivities {
+                        if prefs.needsRegistration || monitor.push.removingRegistration {
                             Text(changed ? "Save to apply changes." : monitor.push.status)
                             if let note = monitor.push.activityStatus { Text(note) }
                         }

@@ -147,6 +147,8 @@ struct Preferences: Codable, Equatable, Sendable {
     var liveActivities = false
     var preview = true
 
+    var needsRegistration: Bool { notifications || liveActivities }
+
     var remote: [String: Bool] {
         [
             "completed": notifications && completed, "failed": notifications && failed,
