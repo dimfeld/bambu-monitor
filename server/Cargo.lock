@@ -261,6 +261,7 @@ dependencies = [
  "rand",
  "rcgen",
  "reqwest",
+ "ring",
  "rumqttc",
  "rustls",
  "serde",
@@ -279,6 +280,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "x509-parser",
  "zune-jpeg",
 ]
 

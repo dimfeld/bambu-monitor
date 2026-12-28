@@ -82,8 +82,8 @@ async fn session(
             Ok(Err(ConnectionError::ConnectionRefused(
                 ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized,
             ))) => return Connection::AuthenticationFailed,
-            Ok(Err(ConnectionError::Tls(_))) => {
-                warn!("Printer TLS handshake failed. Check the certificate fingerprint");
+            Ok(Err(ConnectionError::Tls(error))) => {
+                warn!(%error, "Printer TLS handshake failed. Check the certificate fingerprint");
                 return Connection::Disconnected;
             }
             Ok(Err(_)) => {

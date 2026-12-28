@@ -11,6 +11,7 @@ use rustls::{
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use sha2::{Digest, Sha256};
+use x509_parser::prelude::*;
 
 #[derive(Debug)]
 struct PinnedCertificate {
@@ -55,7 +56,41 @@ impl ServerCertVerifier for PinnedCertificate {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, cert, dss, &self.supported)
+        match verify_tls12_signature(message, cert, dss, &self.supported) {
+            Ok(valid) => Ok(valid),
+            Err(original) => {
+                let (_, parsed) =
+                    parse_x509_certificate(cert.as_ref()).map_err(|_| original.clone())?;
+                if parsed.version() != X509Version::V1
+                    || parsed.public_key().algorithm.algorithm.to_id_string()
+                        != "1.2.840.113549.1.1.1"
+                {
+                    return Err(original);
+                }
+                let algorithm = match dss.scheme {
+                    SignatureScheme::RSA_PKCS1_SHA256 => {
+                        &ring::signature::RSA_PKCS1_2048_8192_SHA256
+                    }
+                    SignatureScheme::RSA_PKCS1_SHA384 => {
+                        &ring::signature::RSA_PKCS1_2048_8192_SHA384
+                    }
+                    SignatureScheme::RSA_PKCS1_SHA512 => {
+                        &ring::signature::RSA_PKCS1_2048_8192_SHA512
+                    }
+                    SignatureScheme::RSA_PSS_SHA256 => &ring::signature::RSA_PSS_2048_8192_SHA256,
+                    SignatureScheme::RSA_PSS_SHA384 => &ring::signature::RSA_PSS_2048_8192_SHA384,
+                    SignatureScheme::RSA_PSS_SHA512 => &ring::signature::RSA_PSS_2048_8192_SHA512,
+                    _ => return Err(original),
+                };
+                ring::signature::UnparsedPublicKey::new(
+                    algorithm,
+                    &parsed.public_key().subject_public_key.data,
+                )
+                .verify(message, dss.signature())
+                .map_err(|_| original)?;
+                Ok(HandshakeSignatureValid::assertion())
+            }
+        }
     }
 
     fn verify_tls13_signature(
