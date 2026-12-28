@@ -1,0 +1,30 @@
+[server]
+listen = "127.0.0.1:8080"
+database = "/var/lib/bambu-monitor/monitor.sqlite"
+api_token_env = "BAMBU_API_TOKEN"
+
+[printer]
+name = "Bambu A1"
+host = "192.168.1.100"
+serial = "REPLACE_ME"
+access_code_env = "BAMBU_ACCESS_CODE"
+# SHA-256 of the verified leaf certificate on port 8883. Use 64 hex digits.
+tls_sha256 = "REPLACE_WITH_MQTT_FINGERPRINT"
+stale_seconds = 90
+
+[camera]
+enabled = true
+idle_disconnect_seconds = 15
+# Set this if the certificate on port 6000 differs from the MQTT certificate.
+# tls_sha256 = "REPLACE_WITH_CAMERA_FINGERPRINT"
+
+[notifications]
+enabled = false
+environment = "sandbox"
+# team_id = "YOUR_TEAM_ID"
+# key_id = "YOUR_KEY_ID"
+# bundle_id = "org.example.BambuMonitor"
+# signing_key = "/etc/bambu-monitor/AuthKey.p8"
+
+[logging]
+level = "info"

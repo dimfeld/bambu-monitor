@@ -1,0 +1,44 @@
+[Unit]
+Description=Read-only Bambu A1 monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=bambu-monitor
+Group=bambu-monitor
+UMask=0077
+StateDirectory=bambu-monitor
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/bambu-monitor
+LoadCredential=api-token:/etc/bambu-monitor/api-token
+LoadCredential=printer-code:/etc/bambu-monitor/printer-code
+Environment=BAMBU_API_TOKEN_FILE=%d/api-token
+Environment=BAMBU_ACCESS_CODE_FILE=%d/printer-code
+ExecStart=/usr/local/bin/bambu-monitor --config /etc/bambu-monitor/config.toml
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -17,3 +17,6 @@ DerivedData/
 *.xcuserstate
 *.xcresult/
 .DS_Store
+api-token
+printer-code
+mock-token

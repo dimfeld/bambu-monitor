@@ -1,0 +1,313 @@
+openapi: 3.1.0
+info:
+  title: Bambu Monitor
+  version: 1.0.0
+  description: Single-printer monitor. Dates use UTC. A null reading means that the value is unknown.
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      security: []
+      summary: Check the server process independently of the printer
+      responses:
+        '200':
+          description: The process can serve HTTP requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [healthy]
+                properties:
+                  healthy: {const: true}
+  /api/v1/status:
+    get:
+      summary: Read the latest complete snapshot
+      responses:
+        '200':
+          description: Use connection_state and last_update_at to check freshness.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrinterState'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/events:
+    get:
+      summary: Subscribe to current state and subsequent updates
+      responses:
+        '200':
+          description: Each printer_state event contains one PrinterState object. Its ID is the revision. Comments keep the connection open. Reconnect for a new snapshot. Slow clients can skip revisions.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/camera/snapshot:
+    get:
+      summary: Wait up to six seconds for a recent frame
+      responses:
+        '200':
+          description: A JPEG with caching disabled.
+          content:
+            image/jpeg: {}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/camera/stream:
+    get:
+      summary: View JPEG frames from the shared upstream camera
+      responses:
+        '200':
+          description: The boundary is frame. Each part has Content-Type image/jpeg and a Content-Length in bytes. Reconnect after EOF.
+          content:
+            multipart/x-mixed-replace: {}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/history:
+    get:
+      summary: Read jobs in descending ID order
+      parameters:
+        - in: query
+          name: before
+          description: Use next_before from the previous page. The cursor is exclusive.
+          schema: {type: integer, minimum: 1}
+        - in: query
+          name: limit
+          schema: {type: integer, default: 25, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: A null next_before indicates the last page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs, next_before]
+                properties:
+                  jobs: {type: array, items: {$ref: '#/components/schemas/Job'}}
+                  next_before: {type: [integer, 'null']}
+        '400': {description: Invalid cursor or page size.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/history/{id}:
+    get:
+      summary: Read one job and up to 200 most recent events
+      parameters:
+        - in: path
+          required: true
+          name: id
+          schema: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Job and events in reverse chronological order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, events]
+                properties:
+                  job: {$ref: '#/components/schemas/Job'}
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, at, kind, metadata]
+                      properties:
+                        id: {type: integer}
+                        at: {type: string, format: date-time}
+                        kind:
+                          type: string
+                          enum: [print_started, print_paused, print_resumed, print_completed, print_cancelled,
+                                 print_failed, tracking_ended, filament_required, printer_disconnected, printer_reconnected]
+                        metadata: {type: object}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: No such job.}
+  /api/v1/devices:
+    post:
+      summary: Register or replace device tokens and preferences
+      description: Send the complete registration each time. Omit push_to_start_token to remove it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id, token, environment]
+              properties:
+                device_id: {type: string, format: uuid}
+                environment: {type: string, enum: [sandbox, production]}
+                token: {$ref: '#/components/schemas/Token'}
+                push_to_start_token:
+                  oneOf:
+                    - {$ref: '#/components/schemas/Token'}
+                    - {type: 'null'}
+                preferences:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    completed: {type: boolean, default: true}
+                    failed: {type: boolean, default: true}
+                    paused: {type: boolean, default: true}
+                    filament: {type: boolean, default: true}
+                    started: {type: boolean, default: false}
+                    live_activities: {type: boolean, default: false}
+      responses:
+        '200':
+          description: The enabled flag indicates whether the server can dispatch APNs requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_id, enabled]
+                properties:
+                  device_id: {type: string, format: uuid}
+                  enabled: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '400': {description: Invalid token or APNs environment.}
+  /api/v1/devices/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+    delete:
+      summary: Delete the device and its pending deliveries and activities
+      responses:
+        '204': {description: No registration remains.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/devices/{id}/test:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+    post:
+      summary: Queue a test alert
+      responses:
+        '202': {description: Queued for delivery.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: Unknown device.}
+        '429': {description: One test per device per UTC minute.}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/devices/{id}/activities/{activity}:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+      - name: activity
+        in: path
+        required: true
+        description: ActivityKit activity ID
+        schema: {type: string, pattern: '^[a-zA-Z0-9-]{1,128}$'}
+    put:
+      summary: Register or replace a Live Activity update token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [job_id, token]
+              properties:
+                job_id: {type: integer, format: int64}
+                token: {$ref: '#/components/schemas/Token'}
+      responses:
+        '204': {description: Activity registered.}
+        '400': {description: Invalid token or an activity ID already assigned to a different job.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: Unknown job or device or Live Activities disabled for this device.}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      summary: Stop updates for this activity
+      responses:
+        '204': {description: No activity registration remains.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Device:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Unauthorized: {description: Include a valid bearer token in the Authorization header.}
+    Unavailable: {description: The requested feature is disabled or temporarily unavailable.}
+  schemas:
+    Token:
+      type: string
+      pattern: '^([0-9a-fA-F]{2}){16,256}$'
+      writeOnly: true
+    Date: {type: [string, 'null'], format: date-time}
+    Percent: {type: [integer, 'null'], minimum: 0, maximum: 100}
+    Strings: {type: array, items: {type: string}}
+    PrinterState:
+      type: object
+      required: [printer_id, printer_name, connection_state, last_update_at, revision, print, temperatures, hardware, alerts, camera]
+      properties:
+        printer_id: {type: string}
+        printer_name: {type: string}
+        connection_state: {type: string, enum: [connecting, connected, disconnected, stale, authentication_failed]}
+        last_update_at: {$ref: '#/components/schemas/Date'}
+        revision: {type: integer, minimum: 0}
+        print:
+          type: object
+          required: [job_id, printer_job_id, filename, state, raw_state, progress_percent, current_layer,
+                     total_layers, remaining_seconds, estimated_completion_at, started_at]
+          properties:
+            job_id: {type: [integer, 'null'], description: Local history ID.}
+            printer_job_id: {type: [string, 'null']}
+            filename: {type: [string, 'null']}
+            state: {type: string, enum: [unknown, idle, preparing, printing, paused, completed, failed, cancelled]}
+            raw_state: {type: [string, 'null']}
+            progress_percent: {$ref: '#/components/schemas/Percent'}
+            current_layer: {type: [integer, 'null']}
+            total_layers: {type: [integer, 'null']}
+            remaining_seconds: {type: [integer, 'null']}
+            estimated_completion_at: {$ref: '#/components/schemas/Date'}
+            started_at: {$ref: '#/components/schemas/Date'}
+        temperatures:
+          type: object
+          description: Temperatures in degrees Celsius.
+          required: [nozzle_actual, nozzle_target, bed_actual, bed_target]
+          properties:
+            nozzle_actual: {type: [number, 'null']}
+            nozzle_target: {type: [number, 'null']}
+            bed_actual: {type: [number, 'null']}
+            bed_target: {type: [number, 'null']}
+        hardware:
+          type: object
+          required: [fan_speeds, filament_information]
+          properties:
+            fan_speeds:
+              type: object
+              required: [part, hotend, auxiliary, chamber]
+              properties:
+                part: {$ref: '#/components/schemas/Percent'}
+                hotend: {$ref: '#/components/schemas/Percent'}
+                auxiliary: {$ref: '#/components/schemas/Percent'}
+                chamber: {$ref: '#/components/schemas/Percent'}
+            filament_information: {type: [string, 'null']}
+        alerts:
+          type: object
+          required: [active_errors, warnings, stage, filament_required]
+          properties:
+            active_errors: {$ref: '#/components/schemas/Strings'}
+            warnings: {$ref: '#/components/schemas/Strings'}
+            stage: {type: [integer, 'null']}
+            filament_required: {type: boolean}
+        camera:
+          type: object
+          required: [enabled, available]
+          properties:
+            enabled: {type: boolean}
+            available: {type: boolean, description: Enabled and no known camera failure. A frame is only requested on demand.}
+    Job:
+      type: object
+      required: [id, printer_job_id, filename, first_seen_at, started_at, ended_at, outcome,
+                 progress_percent, total_layers, duration_seconds, errors]
+      properties:
+        id: {type: integer, format: int64}
+        printer_job_id: {type: [string, 'null']}
+        filename: {type: [string, 'null']}
+        first_seen_at: {type: string, format: date-time}
+        started_at: {$ref: '#/components/schemas/Date'}
+        ended_at: {$ref: '#/components/schemas/Date'}
+        outcome:
+          type: [string, 'null']
+          enum: [null, completed, failed, cancelled, unknown]
+          description: Null during a print. Unknown if the terminal report was missing.
+        progress_percent: {$ref: '#/components/schemas/Percent'}
+        total_layers: {type: [integer, 'null']}
+        duration_seconds: {type: [integer, 'null']}
+        errors: {$ref: '#/components/schemas/Strings'}

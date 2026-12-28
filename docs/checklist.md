@@ -8,7 +8,7 @@
 - [x] Support ActivityKit push-to-start, updates and end events.
 - [x] Build the iPhone dashboard, camera, history, settings and Live Activity.
 - [x] Test the app and the server together with the mock printer.
-- [ ] Document the API, systemd service, private network and iPhone setup.
+- [x] Document the API, systemd service, private network and iPhone setup.
 
 ## Checks that need equipment
 
