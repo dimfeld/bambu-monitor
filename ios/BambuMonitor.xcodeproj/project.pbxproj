@@ -1,0 +1,362 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		AB1000000000000000000001 /* BambuMonitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB100000000000000000001E /* BambuMonitor configurations */;
+			buildPhases = (AB1000000000000000000017 /* BambuMonitor Sources */, AB1000000000000000000018 /* BambuMonitor Frameworks */, AB1000000000000000000019 /* BambuMonitor Resources */, AB100000000000000000001B /* Embed app extensions */, );
+			buildRules = ();
+			dependencies = (AB100000000000000000001D /* BambuMonitor dependency */, );
+			fileSystemSynchronizedGroups = (AB1000000000000000000008 /* BambuMonitor files */, AB100000000000000000000B /* Shared */, );
+			name = BambuMonitor;
+			productName = BambuMonitor;
+			productReference = AB100000000000000000000D /* BambuMonitor.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AB1000000000000000000002 /* BambuMonitorTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB100000000000000000002C /* BambuMonitorTests configurations */;
+			buildPhases = (AB1000000000000000000027 /* BambuMonitorTests Sources */, AB1000000000000000000028 /* BambuMonitorTests Frameworks */, AB1000000000000000000029 /* BambuMonitorTests Resources */, );
+			buildRules = ();
+			dependencies = (AB100000000000000000002B /* BambuMonitorTests dependency */, );
+			fileSystemSynchronizedGroups = (AB100000000000000000000A /* BambuMonitorTests files */, );
+			name = BambuMonitorTests;
+			productName = BambuMonitorTests;
+			productReference = AB100000000000000000000F /* BambuMonitorTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		AB1000000000000000000003 /* Base configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AB1000000000000000000015 /* Base Debug */, AB1000000000000000000016 /* Base Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB1000000000000000000004 /* Sources */ = {
+			isa = PBXGroup;
+			children = (AB1000000000000000000008 /* BambuMonitor files */, AB1000000000000000000009 /* BambuMonitorWidgets files */, AB100000000000000000000A /* BambuMonitorTests files */, AB100000000000000000000B /* Shared */, AB100000000000000000000C /* Config */, AB1000000000000000000005 /* Products */, );
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (AB100000000000000000000D /* BambuMonitor.app */, AB100000000000000000000E /* BambuMonitorWidgets.appex */, AB100000000000000000000F /* BambuMonitorTests.xctest */, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000006 /* Project */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; TargetAttributes = { AB1000000000000000000001 = { SystemCapabilities = { com.apple.Push = { enabled = 1; }; }; }; AB1000000000000000000002 = { TestTargetID = AB1000000000000000000001; }; }; };
+			buildConfigurationList = AB1000000000000000000003 /* Base configurations */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = AB1000000000000000000004 /* Sources */;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AB1000000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (AB1000000000000000000001 /* BambuMonitor */, AB1000000000000000000007 /* BambuMonitorWidgets */, AB1000000000000000000002 /* BambuMonitorTests */, );
+		};
+		AB1000000000000000000007 /* BambuMonitorWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB1000000000000000000024 /* BambuMonitorWidgets configurations */;
+			buildPhases = (AB1000000000000000000021 /* BambuMonitorWidgets Sources */, AB1000000000000000000022 /* BambuMonitorWidgets Frameworks */, AB1000000000000000000023 /* BambuMonitorWidgets Resources */, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (AB1000000000000000000009 /* BambuMonitorWidgets files */, AB100000000000000000000B /* Shared */, );
+			name = BambuMonitorWidgets;
+			productName = BambuMonitorWidgets;
+			productReference = AB100000000000000000000E /* BambuMonitorWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		AB1000000000000000000008 /* BambuMonitor files */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BambuMonitor;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000009 /* BambuMonitorWidgets files */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BambuMonitorWidgets;
+			sourceTree = "<group>";
+		};
+		AB100000000000000000000A /* BambuMonitorTests files */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BambuMonitorTests;
+			sourceTree = "<group>";
+		};
+		AB100000000000000000000B /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		AB100000000000000000000C /* Config */ = {
+			isa = PBXGroup;
+			children = (AB1000000000000000000010 /* Base.xcconfig */, AB1000000000000000000011 /* App.plist */, AB1000000000000000000012 /* Widgets.plist */, AB1000000000000000000013 /* BambuMonitor.entitlements */, AB1000000000000000000014 /* AppIcon.svg */, );
+			path = Config;
+			sourceTree = "<group>";
+		};
+		AB100000000000000000000D /* BambuMonitor.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = BambuMonitor.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AB100000000000000000000E /* BambuMonitorWidgets.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = BambuMonitorWidgets.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AB100000000000000000000F /* BambuMonitorTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = BambuMonitorTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AB1000000000000000000010 /* Base.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Base.xcconfig;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000011 /* App.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = App.plist;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000012 /* Widgets.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Widgets.plist;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000013 /* BambuMonitor.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = BambuMonitor.entitlements;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000014 /* AppIcon.svg */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.svg;
+			path = AppIcon.svg;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000015 /* Base Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AB1000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				APS_ENVIRONMENT = development;
+				PUSH_ENVIRONMENT = sandbox;
+			};
+			name = Debug;
+		};
+		AB1000000000000000000016 /* Base Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AB1000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				VALIDATE_PRODUCT = YES;
+				APS_ENVIRONMENT = production;
+				PUSH_ENVIRONMENT = production;
+			};
+			name = Release;
+		};
+		AB1000000000000000000017 /* BambuMonitor Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000018 /* BambuMonitor Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000019 /* BambuMonitor Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB100000000000000000001A /* Widget build */ = {
+			isa = PBXBuildFile;
+			fileRef = AB100000000000000000000E /* BambuMonitorWidgets.appex */;
+			settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); };
+		};
+		AB100000000000000000001B /* Embed app extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (AB100000000000000000001A /* Widget build */, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB100000000000000000001C /* BambuMonitor proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AB1000000000000000000006 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = AB1000000000000000000007;
+			remoteInfo = BambuMonitorWidgets;
+		};
+		AB100000000000000000001D /* BambuMonitor dependency */ = {
+			isa = PBXTargetDependency;
+			target = AB1000000000000000000007 /* BambuMonitorWidgets */;
+			targetProxy = AB100000000000000000001C /* BambuMonitor proxy */;
+		};
+		AB100000000000000000001E /* BambuMonitor configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AB100000000000000000001F /* BambuMonitor Debug */, AB1000000000000000000020 /* BambuMonitor Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB100000000000000000001F /* BambuMonitor Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID)";
+				INFOPLIST_FILE = Config/App.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/BambuMonitor.entitlements;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		AB1000000000000000000020 /* BambuMonitor Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID)";
+				INFOPLIST_FILE = Config/App.plist;
+				CODE_SIGN_ENTITLEMENTS = Config/BambuMonitor.entitlements;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		AB1000000000000000000021 /* BambuMonitorWidgets Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000022 /* BambuMonitorWidgets Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000023 /* BambuMonitorWidgets Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000024 /* BambuMonitorWidgets configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AB1000000000000000000025 /* BambuMonitorWidgets Debug */, AB1000000000000000000026 /* BambuMonitorWidgets Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB1000000000000000000025 /* BambuMonitorWidgets Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID).widgets";
+				INFOPLIST_FILE = Config/Widgets.plist;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Debug;
+		};
+		AB1000000000000000000026 /* BambuMonitorWidgets Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID).widgets";
+				INFOPLIST_FILE = Config/Widgets.plist;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Release;
+		};
+		AB1000000000000000000027 /* BambuMonitorTests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000028 /* BambuMonitorTests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB1000000000000000000029 /* BambuMonitorTests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB100000000000000000002A /* BambuMonitorTests proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AB1000000000000000000006 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = AB1000000000000000000001;
+			remoteInfo = BambuMonitor;
+		};
+		AB100000000000000000002B /* BambuMonitorTests dependency */ = {
+			isa = PBXTargetDependency;
+			target = AB1000000000000000000001 /* BambuMonitor */;
+			targetProxy = AB100000000000000000002A /* BambuMonitorTests proxy */;
+		};
+		AB100000000000000000002C /* BambuMonitorTests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AB100000000000000000002D /* BambuMonitorTests Debug */, AB100000000000000000002E /* BambuMonitorTests Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB100000000000000000002D /* BambuMonitorTests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID).tests";
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BambuMonitor.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BambuMonitor";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Debug;
+		};
+		AB100000000000000000002E /* BambuMonitorTests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MONITOR_BUNDLE_ID).tests";
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BambuMonitor.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BambuMonitor";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+	};
+	rootObject = AB1000000000000000000006 /* Project */;
+}

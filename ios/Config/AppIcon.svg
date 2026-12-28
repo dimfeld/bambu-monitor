@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="base" gradientTransform="rotate(70)">
+      <stop stop-color="#123e3a"/><stop offset="1" stop-color="#031d22"/>
+    </linearGradient>
+    <linearGradient id="plate">
+      <stop stop-color="#17baa2"/><stop offset="1" stop-color="#70ffcc"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#base)" d="M0 0h1024v1024H0z"/>
+  <g stroke="url(#plate)" stroke-width="54" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <path d="m173 675 339 164 339-164" opacity=".63"/>
+    <path d="m173 548 339 163 339-163-194-93M367 455l-194 93"/>
+    <path d="m399 546 113 54 113-54" stroke-width="37"/>
+  </g>
+  <g fill="#edfff8">
+    <rect x="340" y="159" width="344" height="81" rx="29"/>
+    <path d="M375 282h274v81l-81 75v37a18 18 0 0 1-18 18h-76a18 18 0 0 1-18-18v-37l-81-75z"/>
+  </g>
+</svg>
