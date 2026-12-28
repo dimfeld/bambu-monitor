@@ -26,14 +26,17 @@ This is the only publication. Do not poll for full reports. If the printer
 ignores the request, use the fields that arrive in subsequent reports.
 
 The [OpenBambuAPI field guide](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md)
-describes both full and partial reports. Treat each `print` object as a
-patch. Some A1 reports have strings in numeric fields. An absent field keeps
+describes both full and partial reports. Treat `print` status objects as
+patches. If a command is present, only `push_status` refreshes status.
+Some A1 reports have strings in numeric fields. An absent field keeps
 its value. A JSON null clears a value. `mc_remaining_time` uses minutes.
 `subtask_id` can be empty or zero for local jobs. A file name alone cannot
 identify an instance of a print.
 
 The [Home Assistant states](https://github.com/greghesp/ha-bambulab/blob/main/custom_components/bambu_lab/pybambu/const.py)
-include stage 6 for a filament runout and stage 16 for a user pause.
+include stage 6 for a filament runout and stages 5, 16 and 30 for planned
+or user pauses. Codes `07FF8007` and `07FE8007` indicate that the printer
+needs confirmation after a filament load. A resume ends the old pause stage.
 The [job handler](https://github.com/greghesp/ha-bambulab/blob/main/custom_components/bambu_lab/pybambu/models.py)
 reports the transient code 50348044 for user cancellation.
 Do not infer failure from silence, a restart or an idle report.

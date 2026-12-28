@@ -280,9 +280,10 @@ components:
             filament_information: {type: [string, 'null']}
         alerts:
           type: object
-          required: [active_errors, warnings, stage, filament_required]
+          required: [active_errors, print_error_code, warnings, stage, filament_required]
           properties:
             active_errors: {$ref: '#/components/schemas/Strings'}
+            print_error_code: {type: [integer, 'null'], minimum: 1, description: Active numeric error from the printer.}
             warnings: {$ref: '#/components/schemas/Strings'}
             stage: {type: [integer, 'null']}
             filament_required: {type: boolean}

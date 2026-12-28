@@ -27,7 +27,14 @@ impl Report {
         }
         let mut root: Value = serde_json::from_slice(bytes).map_err(|_| ReportError::Malformed)?;
         match root.get_mut("print").map(Value::take) {
-            Some(Value::Object(print)) if !print.is_empty() => Ok(Self(print)),
+            Some(Value::Object(print))
+                if !print.is_empty()
+                    && print
+                        .get("command")
+                        .is_none_or(|value| value == "push_status") =>
+            {
+                Ok(Self(print))
+            }
             _ => Err(ReportError::Unrelated),
         }
     }
@@ -91,15 +98,16 @@ fn job_identity(previous: &Option<String>, p: &Map<String, Value>) -> Option<Str
         if v.is_null() {
             return None;
         }
-        if let Some(id) = identifier(v) {
-            if !id.is_empty() && id != "0" {
-                return Some(id);
-            }
-            if !p.contains_key("task_id") {
-                return None;
-            }
+        if let Some(id) = identifier(v)
+            && !id.is_empty()
+            && id != "0"
+        {
+            return Some(id);
         }
-    } else if previous.as_ref().is_some_and(|id| !id.starts_with("task:")) {
+    }
+    // Empty and zero are sentinels on local jobs. A fallback task ID cannot
+    // replace a known subtask in the middle of a print.
+    if previous.as_ref().is_some_and(|id| !id.starts_with("task:")) {
         return previous.clone();
     }
     let mut id = previous.clone();
@@ -192,6 +200,13 @@ pub fn reduce(old: &PrinterState, report: &Report, now: DateTime<Utc>) -> Printe
     patch(&mut next.hardware.filament_information, spool, string);
 
     let alerts = &mut next.alerts;
+    if old.print.state == Phase::Paused
+        && print.state != Phase::Paused
+        && print.state != Phase::Unknown
+    {
+        // Pause and resume reports can arrive separately from a stage change.
+        alerts.stage = None;
+    }
     patch(&mut alerts.stage, p.get("stg_cur"), integer);
     if let Some(v) = p.get("hms") {
         if v.is_null() {
@@ -204,6 +219,7 @@ pub fn reduce(old: &PrinterState, report: &Report, now: DateTime<Utc>) -> Printe
         let code = integer(v);
         if code.is_some() || v.is_null() {
             alerts.active_errors.clear();
+            alerts.print_error_code = code.filter(|&n| n != 0 && n != CANCELLED);
         }
         match code {
             Some(CANCELLED) => print.state = Phase::Cancelled,
@@ -214,11 +230,8 @@ pub fn reduce(old: &PrinterState, report: &Report, now: DateTime<Utc>) -> Printe
     if !fresh && old.print.state == Phase::Cancelled && print.state == Phase::Failed {
         print.state = Phase::Cancelled;
     }
-    alerts.filament_required = alerts.stage == Some(6)
-        || alerts
-            .active_errors
-            .iter()
-            .any(|e| matches!(e.as_str(), "Print error 07FF8007" | "Print error 07FE8007"));
+    alerts.filament_required =
+        alerts.stage == Some(6) || matches!(alerts.print_error_code, Some(0x07FF8007 | 0x07FE8007));
     if !matches!(print.state, Phase::Preparing | Phase::Printing) {
         print.estimated_completion_at = None;
     } else if print.remaining_seconds != old.print.remaining_seconds

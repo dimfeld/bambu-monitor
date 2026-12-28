@@ -76,6 +76,7 @@ pub struct Fans {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Alerts {
     pub active_errors: Vec<String>,
+    pub print_error_code: Option<u32>,
     pub warnings: Vec<String>,
     pub stage: Option<u32>,
     pub filament_required: bool,

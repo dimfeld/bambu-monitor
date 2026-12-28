@@ -118,3 +118,43 @@ proptest! {
         prop_assert_eq!(state.alerts, next.alerts);
     }
 }
+
+#[test]
+fn command_responses_do_not_count_as_fresh_status() {
+    let ack = br#"{"print":{"command":"pause","result":"success","sequence_id":"8"}}"#;
+    assert_eq!(Report::parse(ack).unwrap_err(), ReportError::Unrelated);
+}
+
+#[test]
+fn a_resumed_print_does_not_keep_a_pause_reason_without_a_new_stage() {
+    let paused = patch(&active(), json!({"gcode_state":"PAUSE", "stg_cur":6}));
+    let partial = patch(&paused, json!({"mc_percent":38}));
+    assert!(partial.alerts.filament_required);
+    let running = patch(&partial, json!({"gcode_state":"RUNNING"}));
+    assert!(!running.alerts.filament_required);
+    assert_eq!(running.alerts.stage, None);
+    for code in [0x07FF8007, 0x07FE8007] {
+        let loading = patch(&running, json!({"print_error":code}));
+        assert!(loading.alerts.filament_required);
+        assert!(
+            patch(&loading, json!({"stg_cur":0}))
+                .alerts
+                .filament_required
+        );
+        assert!(
+            !patch(&loading, json!({"print_error":0}))
+                .alerts
+                .filament_required
+        );
+    }
+}
+
+#[test]
+fn a_missing_subtask_does_not_downgrade_the_active_job_identifier() {
+    let first = active();
+    let next = patch(&first, json!({"subtask_id":"0","task_id":"12"}));
+    assert_eq!(next.print.printer_job_id, first.print.printer_job_id);
+    let second = patch(&next, json!({"subtask_id":"124"}));
+    assert_eq!(second.print.filename, None);
+    assert_eq!(second.print.progress_percent, None);
+}
