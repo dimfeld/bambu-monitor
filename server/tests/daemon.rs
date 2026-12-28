@@ -44,7 +44,7 @@ async fn replays_jobs_with_no_clients_and_serves_history_over_http() {
     let mut data = Vec::new();
     while let Some(chunk) = stream.chunk().await.unwrap() {
         data.extend_from_slice(&chunk);
-        if String::from_utf8_lossy(&data).contains("\"state\":\"failed\"") {
+        if String::from_utf8_lossy(&data).contains("\"print_error_code\":123") {
             break;
         }
     }
@@ -60,6 +60,7 @@ async fn replays_jobs_with_no_clients_and_serves_history_over_http() {
         .unwrap();
     assert_eq!(page["next_before"], 2);
     assert_eq!(page["jobs"][0]["outcome"], "failed");
+    assert_eq!(page["jobs"][0]["errors"][0], "Print error 0000007B");
     let second: Value = get("history?limit=1&before=2")
         .send()
         .await

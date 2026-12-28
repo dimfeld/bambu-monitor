@@ -66,7 +66,9 @@ impl Changes {
 pub struct Tracker {
     sequence: i64,
     online: Option<bool>,
-    active: Option<Job>,
+    // Keep the last finished job until an idle report or a new print.
+    #[serde(alias = "active")]
+    job: Option<Job>,
     phase: Phase,
     filament: bool,
 }
@@ -75,7 +77,11 @@ impl Tracker {
     pub fn observe(&mut self, state: &mut PrinterState, at: DateTime<Utc>) -> Changes {
         let before = self.clone();
         let mut changes = Changes::default();
-        let id = self.active.as_ref().map(|job| job.id);
+        let id = self
+            .job
+            .as_ref()
+            .filter(|job| job.outcome.is_none())
+            .map(|job| job.id);
         match state.connection_state {
             Connection::Connecting => {}
             Connection::Connected => {
@@ -93,8 +99,8 @@ impl Tracker {
             }
         }
         changes.checkpoint = *self != before || !changes.events.is_empty();
-        if self.active != before.active
-            && let Some(job) = &self.active
+        if self.job != before.job
+            && let Some(job) = &self.job
         {
             changes.jobs.push(job.clone());
         }
@@ -108,11 +114,35 @@ impl Tracker {
             return;
         }
 
-        let different_id = self.active.as_ref().is_some_and(|job| {
+        let different_id = self.job.as_ref().is_some_and(|job| {
             crate::state::different_jobs(&job.printer_job_id, &print.printer_job_id)
         });
+        if let Some(job) = &mut self.job
+            && let Some(outcome) = job.outcome
+        {
+            if phase.terminal() && !different_id {
+                // A terminal report can precede the error, name or last progress.
+                // Ignore subsequent resets. The original event and end time stand.
+                if phase == outcome && print.job_id == Some(job.id) {
+                    if job.filename.is_none() {
+                        job.filename.clone_from(&print.filename);
+                    }
+                    if job.printer_job_id.is_none() {
+                        job.printer_job_id.clone_from(&print.printer_job_id);
+                    }
+                    job.total_layers = job.total_layers.or(print.total_layers);
+                    job.progress_percent = job.progress_percent.max(print.progress_percent);
+                    if job.errors.is_empty() && outcome == Phase::Failed {
+                        job.errors.clone_from(&state.alerts.active_errors);
+                    }
+                }
+                return;
+            }
+            self.job = None;
+        }
+
         if (phase == Phase::Idle || different_id)
-            && let Some(mut old) = self.active.take()
+            && let Some(mut old) = self.job.take()
         {
             // We did not observe this job's outcome. Never send an inferred failure.
             old.outcome = Some(Phase::Unknown);
@@ -130,13 +160,13 @@ impl Tracker {
             print.started_at = None;
         }
 
-        if phase.active() && self.active.is_none() {
+        if phase.active() && self.job.is_none() {
             self.sequence += 1;
             let observed_start = phase == Phase::Preparing
                 || self.phase == Phase::Idle
                 || self.phase.terminal()
                 || different_id;
-            self.active = Some(Job {
+            self.job = Some(Job {
                 id: self.sequence,
                 printer_job_id: None,
                 filename: None,
@@ -159,7 +189,7 @@ impl Tracker {
             self.filament = false;
         }
 
-        if let Some(job) = &mut self.active {
+        if let Some(job) = &mut self.job {
             let id = Some(job.id);
             print.job_id = id;
             print.started_at = job.started_at;
@@ -193,7 +223,6 @@ impl Tracker {
                     at,
                     json!({"progress_percent":job.progress_percent,"errors":job.errors}),
                 );
-                changes.jobs.push(self.active.take().unwrap());
                 self.filament = false;
             } else {
                 if phase == Phase::Paused && self.phase != Phase::Paused {

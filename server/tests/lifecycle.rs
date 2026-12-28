@@ -209,3 +209,50 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn late_terminal_fields_improve_history_without_a_second_end_event() {
+    let mut tracker = Tracker::default();
+    let mut state = PrinterState::default();
+    apply(
+        &mut state,
+        &mut tracker,
+        json!({"gcode_state":"PREPARE","subtask_id":"123","mc_percent":0}),
+    );
+    assert_eq!(
+        apply(&mut state, &mut tracker, json!({"gcode_state":"FAILED"})),
+        [Kind::PrintFailed]
+    );
+    tracker = serde_json::from_value(serde_json::to_value(&tracker).unwrap()).unwrap();
+    let data = json!({"print":{"print_error":123,"mc_percent":72,"total_layer_num":274,"subtask_name":"Cube"}});
+    state = reduce(
+        &state,
+        &Report::parse(&serde_json::to_vec(&data).unwrap()).unwrap(),
+        now(),
+    );
+    let changes = tracker.observe(&mut state, now() + TimeDelta::seconds(5));
+    assert!(changes.events.is_empty());
+    assert_eq!(changes.jobs.len(), 1);
+    let saved = &changes.jobs[0];
+    assert_eq!(saved.id, 1);
+    assert_eq!(saved.outcome, Some(Phase::Failed));
+    assert_eq!(saved.ended_at, Some(now()));
+    assert_eq!(saved.errors, ["Print error 0000007B"]);
+    assert_eq!(saved.progress_percent, Some(72));
+    assert_eq!(saved.total_layers, Some(274));
+    assert_eq!(saved.filename.as_deref(), Some("Cube"));
+    assert!(!tracker.observe(&mut state, now()).checkpoint);
+    state.print.progress_percent = Some(0);
+    state.alerts.active_errors.clear();
+    assert!(tracker.observe(&mut state, now()).jobs.is_empty());
+    assert_eq!(
+        apply(
+            &mut state,
+            &mut tracker,
+            json!({"gcode_state":"PREPARE","subtask_id":"124"})
+        ),
+        [Kind::PrintStarted]
+    );
+    assert_eq!(state.print.job_id, Some(2));
+    assert_eq!(state.print.filename, None);
+}

@@ -10,4 +10,5 @@
 {"print":{"gcode_state":"FINISH","mc_percent":100}}
 {"print":{"gcode_state":"PREPARE","subtask_name":"Vase.3mf","subtask_id":"124"}}
 {"print":{"gcode_state":"RUNNING","mc_percent":7}}
-{"print":{"gcode_state":"FAILED","print_error":123}}
+{"print":{"gcode_state":"FAILED"}}
+{"print":{"print_error":123}}
