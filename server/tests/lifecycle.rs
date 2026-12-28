@@ -122,7 +122,7 @@ async fn wal_checkpoint_survives_process_restarts_and_deduplicates_terminal_even
         state = reduce(&state, &report, at);
         let changes = tracker.observe(&mut state, at);
         if changes.checkpoint {
-            storage::save(&db, &tracker, &state, &changes)
+            storage::save(&db, &tracker, &state, &changes, None)
                 .await
                 .unwrap();
         }

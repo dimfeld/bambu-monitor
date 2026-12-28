@@ -1,4 +1,5 @@
 mod camera;
+mod devices;
 mod history;
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
@@ -12,7 +13,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::get,
+    routing::{delete, get, post},
 };
 use futures_util::Stream;
 use serde_json::json;
@@ -26,6 +27,7 @@ use crate::state::PrinterState;
 
 #[derive(Clone)]
 pub struct App {
+    pub environment: Option<crate::notifications::Environment>,
     pub db: sqlx::SqlitePool,
     pub camera: Option<crate::printer::camera::Camera>,
     pub states: watch::Receiver<Arc<PrinterState>>,
@@ -36,6 +38,9 @@ pub fn router(app: App, token: &str) -> Router {
     let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     let api = Router::new()
         .route("/status", get(status))
+        .route("/devices", post(devices::register))
+        .route("/devices/{id}", delete(devices::unregister))
+        .route("/devices/{id}/test", post(devices::test))
         .route("/history", get(history::list))
         .route("/history/{id}", get(history::detail))
         .route("/events", get(events))
@@ -109,6 +114,7 @@ fn snapshots(mut app: App) -> impl Stream<Item = Result<Event, Infallible>> {
 pub enum ApiError {
     Invalid(&'static str),
     Missing,
+    Disabled,
     Storage(sqlx::Error),
 }
 
@@ -122,6 +128,10 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (code, reason) = match self {
             Self::Invalid(message) => (StatusCode::BAD_REQUEST, message),
+            Self::Disabled => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "APNs is disabled on this server",
+            ),
             Self::Missing => (StatusCode::NOT_FOUND, "No such record"),
             Self::Storage(error) => {
                 tracing::error!(%error, "API database request failed");

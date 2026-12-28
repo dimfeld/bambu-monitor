@@ -130,6 +130,11 @@ impl Default for Logging {
 #[serde(default, deny_unknown_fields)]
 pub struct Notifications {
     pub enabled: bool,
+    pub team_id: String,
+    pub key_id: String,
+    pub bundle_id: String,
+    pub signing_key: PathBuf,
+    pub environment: crate::notifications::Environment,
 }
 
 // Keep secrets out of Debug, user-facing errors and configuration files.
@@ -174,10 +179,6 @@ impl Args {
         ensure!(
             config.camera.idle_disconnect_seconds <= 3600,
             "Camera idle time exceeds one hour"
-        );
-        ensure!(
-            !config.notifications.enabled,
-            "Push notifications are not configured"
         );
         let api_token = match secret(&config.server.api_token_env)? {
             Some(token) => token,

@@ -1,6 +1,7 @@
 pub mod api;
 pub mod config;
 pub mod lifecycle;
+pub mod notifications;
 pub mod printer;
 pub mod state;
 pub mod storage;
@@ -40,7 +41,23 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
         tasks.spawn(supervisor.run(access.clone()));
         camera
     });
+    let environment = if settings.config.notifications.enabled {
+        match notifications::apns::Apns::new(&settings.config.notifications) {
+            Ok(client) => {
+                let env = client.environment;
+                tasks.spawn(notifications::dispatch(db.clone(), client));
+                Some(env)
+            }
+            Err(error) => {
+                tracing::error!(%error,"APNs disabled. Check notification settings");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let app = api::App {
+        environment,
         db: db.clone(),
         camera,
         states: rx,
@@ -56,7 +73,7 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
         resume,
         tx,
     ));
-    tasks.spawn(process(inputs, states, db.clone(), tracker));
+    tasks.spawn(process(inputs, states, db.clone(), tracker, environment));
     info!(listen = %listener.local_addr()?, "Monitor ready");
     let server = axum::serve(listener, router)
         .with_graceful_shutdown(stop.clone().cancelled_owned())
@@ -87,6 +104,7 @@ async fn process(
     states: watch::Sender<Arc<PrinterState>>,
     db: sqlx::SqlitePool,
     mut tracker: lifecycle::Tracker,
+    environment: Option<notifications::Environment>,
 ) {
     while let Some(input) = inputs.recv().await {
         let last = states.borrow().clone();
@@ -115,7 +133,9 @@ async fn process(
         if !is_camera {
             let changes = tracker.observe(&mut next, Utc::now());
             if changes.checkpoint {
-                while let Err(error) = storage::save(&db, &tracker, &next, &changes).await {
+                while let Err(error) =
+                    storage::save(&db, &tracker, &next, &changes, environment).await
+                {
                     tracing::error!(%error, "Cannot save print changes. Retrying in two seconds");
                     let mut stale = next.clone();
                     stale.connection_state = state::Connection::Stale;

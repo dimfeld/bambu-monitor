@@ -68,6 +68,7 @@ pub async fn save(
     tracker: &Tracker,
     state: &PrinterState,
     changes: &Changes,
+    environment: Option<crate::notifications::Environment>,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
     for job in &changes.jobs {
@@ -75,13 +76,17 @@ pub async fn save(
             .bind(job.id).bind(Json(job)).execute(&mut *tx).await?;
     }
     for event in &changes.events {
-        sqlx::query("INSERT INTO events(job_id,kind,at,metadata) VALUES(?,?,?,?)")
+        let event_id = sqlx::query("INSERT INTO events(job_id,kind,at,metadata) VALUES(?,?,?,?)")
             .bind(event.job_id)
             .bind(serde_json::to_value(event.kind)?.as_str().unwrap())
             .bind(event.at)
             .bind(Json(&event.metadata))
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .last_insert_rowid();
+        if let Some(env) = environment {
+            crate::notifications::schedule(&mut tx, env, state, event, event_id).await?;
+        }
     }
     let data = Checkpoint {
         tracker: tracker.clone(),
