@@ -118,6 +118,8 @@
                 attachment.name = name
                 attachment.lifetime = .keepAlways
                 add(attachment)
+                // Let UIKit finish the snapshot transaction before the next navigation.
+                try await Task.sleep(for: .milliseconds(50))
             }
             try await waitFor { monitor.link == .online && monitor.state != nil }
             let state = try XCTUnwrap(monitor.state)
