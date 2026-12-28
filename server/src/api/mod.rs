@@ -1,3 +1,5 @@
+mod camera;
+
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
@@ -23,6 +25,7 @@ use crate::state::PrinterState;
 
 #[derive(Clone)]
 pub struct App {
+    pub camera: Option<crate::printer::camera::Camera>,
     pub states: watch::Receiver<Arc<PrinterState>>,
     pub stop: CancellationToken,
 }
@@ -32,6 +35,8 @@ pub fn router(app: App, token: &str) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/events", get(events))
+        .route("/camera/snapshot", get(camera::snapshot))
+        .route("/camera/stream", get(camera::stream))
         .route_layer(middleware::from_fn_with_state(digest, authorize))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .with_state(app);

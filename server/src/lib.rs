@@ -28,13 +28,20 @@ pub async fn run(listener: TcpListener, settings: Settings, stop: CancellationTo
     let initial = PrinterState::new(id, name, settings.config.camera.enabled);
     let (states, rx) = watch::channel(Arc::new(initial));
     let (tx, inputs) = mpsc::channel(32);
+    let mut tasks = JoinSet::new();
+    let camera = settings.config.camera.enabled.then(|| {
+        let idle = Duration::from_secs(settings.config.camera.idle_disconnect_seconds);
+        let (camera, supervisor) = printer::camera::channel(tx.clone(), idle);
+        tasks.spawn(supervisor.run(access.clone()));
+        camera
+    });
     let app = api::App {
+        camera,
         states: rx,
         stop: stop.clone(),
     };
     let router = api::router(app, &settings.api_token);
 
-    let mut tasks = JoinSet::new();
     tasks.spawn(printer::supervise(
         access,
         settings.scenario,

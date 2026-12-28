@@ -1,3 +1,4 @@
+pub mod camera;
 mod mock;
 mod mqtt;
 pub mod protocol;
