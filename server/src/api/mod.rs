@@ -10,7 +10,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{
-        IntoResponse, Response, Sse,
+        Html, IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{delete, get, post, put},
@@ -52,15 +52,37 @@ pub fn router(app: App, token: &str) -> Router {
         .route("/camera/stream", get(camera::stream))
         .route_layer(middleware::from_fn_with_state(digest, authorize))
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .with_state(app);
+        .with_state(app.clone());
 
     Router::new()
+        .route("/", get(async || {
+            (
+                [
+                    (header::CACHE_CONTROL, "no-store"),
+                    (header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                Html(include_str!("../../assets/dashboard.html")),
+            )
+        }))
+        .route("/dashboard/status", get(status))
+        .route("/dashboard/camera/snapshot", get(camera::snapshot))
+        .route_layer(middleware::from_fn(no_store))
+        .with_state(app)
         .route("/healthz", get(async || Json(json!({"healthy":true}))))
         .nest("/api/v1", api)
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(15),
         ))
+}
+
+async fn no_store(req: Request, next: Next) -> Response {
+    let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
 }
 
 async fn authorize(State(digest): State<[u8; 32]>, req: Request, next: Next) -> Response {

@@ -34,6 +34,41 @@ async fn health_is_independent_and_all_data_is_private() {
         },
         "fixture",
     );
+    let page = app.clone().oneshot(request("/", None)).await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(
+        page.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
+    let body = page.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+        std::str::from_utf8(&body)
+            .unwrap()
+            .contains("Bambu Monitor")
+    );
+    let dashboard_status = app
+        .clone()
+        .oneshot(request("/dashboard/status", None))
+        .await
+        .unwrap();
+    assert_eq!(dashboard_status.status(), StatusCode::OK);
+    assert_eq!(
+        dashboard_status.headers()[header::CACHE_CONTROL],
+        "no-store"
+    );
+    let dashboard_camera = app
+        .clone()
+        .oneshot(request("/dashboard/camera/snapshot", None))
+        .await
+        .unwrap();
+    assert_eq!(dashboard_camera.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        dashboard_camera.headers()[header::CACHE_CONTROL],
+        "no-store"
+    );
     let health = app
         .clone()
         .oneshot(request("/healthz", None))

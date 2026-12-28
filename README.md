@@ -59,6 +59,14 @@ A replay accepts one JSON report or connection change per line. Use a separate
 database for each printer and for the demo. An explicit `--config` also applies
 to mock mode, including its notification settings.
 
+## Web dashboard
+
+Open the server URL in a browser. The dashboard shows printer status, progress,
+temperatures and camera snapshots. It refreshes every five seconds. The dashboard
+and its read-only status and camera endpoints do not require a token. Restrict
+access to a trusted network and use private HTTPS for access from another device.
+The other API endpoints still require the API token.
+
 ## Install and test
 
 1. Read the [A1 protocol notes and hardware checks](docs/printer-protocol.md).
