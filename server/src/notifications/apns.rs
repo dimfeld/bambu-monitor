@@ -284,6 +284,7 @@ mod tests {
         let (_key, _temp, config) = signing_config();
         let mut apns = Apns::new(&config).unwrap();
         let item = sample_delivery();
+        let (finished, done) = tokio::sync::oneshot::channel();
         let server = async {
             let (socket, _) = listener.accept().await.unwrap();
             let stream = acceptor.accept(socket).await.unwrap();
@@ -323,8 +324,12 @@ mod tests {
                     stream.send_data(data.into(), true).unwrap();
                 }
             }
-            conn.graceful_shutdown();
-            while conn.accept().await.is_some() {}
+            // Drive the final response until the client has consumed it.
+            // The client can keep its idle HTTP/2 connection in the pool.
+            tokio::select! {
+                _ = done => {}
+                extra = conn.accept() => assert!(extra.is_none()),
+            }
         };
 
         let sender = async {
@@ -343,6 +348,7 @@ mod tests {
                 assert_eq!(outcome, expected);
                 assert_eq!(apns.cached.is_none(), expected == Outcome::Retry(5));
             }
+            let _ = finished.send(());
         };
         tokio::time::timeout(Duration::from_secs(8), async {
             tokio::join!(server, sender)
