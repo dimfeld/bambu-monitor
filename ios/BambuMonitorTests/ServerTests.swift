@@ -114,7 +114,7 @@
                 let image = UIGraphicsImageRenderer(bounds: testWindow.bounds).image { _ in
                     testWindow.drawHierarchy(in: testWindow.bounds, afterScreenUpdates: true)
                 }
-                let attachment = XCTAttachment(image: image)
+                let attachment = XCTAttachment(image: image, quality: .medium)
                 attachment.name = name
                 attachment.lifetime = .keepAlways
                 add(attachment)

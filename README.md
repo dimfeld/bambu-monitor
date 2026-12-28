@@ -1,5 +1,7 @@
 # Bambu Monitor
 
+<img src="docs/dashboard.jpeg" width="232" align="right" alt="iPhone dashboard during a simulated A1 print at 43 percent">
+
 Use a Linux server and an iPhone to monitor one Bambu Lab A1. The server
 reads printer status over the LAN, keeps print history and shares the built-in
 camera. The iPhone app shows progress, time, temperatures, layers and alerts.
@@ -27,8 +29,9 @@ history in `server/data/mock.sqlite`. It creates a private token file at
 On a Mac, open [BambuMonitor.xcodeproj](ios/BambuMonitor.xcodeproj) in Xcode.
 Run **BambuMonitor** on an iOS 18 or later simulator. In **Settings**, enter
 `http://127.0.0.1:8080` and the token from the file. Tap **Save**. You should
-see a simulated print and a sample image. The demo advances one percent
-per second. The time estimate uses simulated minutes.
+see a simulated print and a [sample camera image](server/assets/README.md).
+The demo advances one percent per second. The time estimate uses simulated
+minutes.
 
 To check the API directly, open another terminal in `server`. Use the token
 file for the authorization header. Stop the event stream with Control-C.
@@ -85,5 +88,7 @@ python3 scripts/test-ios.py
 ```
 
 The script builds the server, starts a private demo on a free loopback port,
-runs the app tests and stops that server. You can pass an installed simulator
-as the first argument, for example `'platform=iOS Simulator,name=iPhone 16e'`.
+runs the app tests and stops that server. It uses a separate app ID for the
+tests. The Xcode test report contains screen captures. The default simulator
+is iPhone 17 Pro. You can pass another installed simulator as the first
+argument, for example `'platform=iOS Simulator,name=iPhone 16e'`.
